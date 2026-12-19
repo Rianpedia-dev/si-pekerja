@@ -14,8 +14,47 @@ const RAB_LIMIT_BYTES = 10 * 1024 * 1024; // 10 MB
 
 type DetectedFile = { ext: string; mime: string };
 
+function detectIsobmffImage(buf: Buffer): DetectedFile | null {
+  if (buf.length < 12) return null;
+  if (buf.subarray(4, 8).toString("ascii") !== "ftyp") return null;
+
+  const boxSize = Math.min(buf.readUInt32BE(0), buf.length);
+  const majorBrand = buf.subarray(8, 12).toString("ascii").toLowerCase();
+  const brands = new Set<string>([majorBrand]);
+
+  // Compatible brands start at byte 16 in 4-byte chunks
+  for (let offset = 16; offset + 4 <= boxSize; offset += 4) {
+    brands.add(buf.subarray(offset, offset + 4).toString("ascii").toLowerCase());
+  }
+
+  // Prioritaskan AVIF / HEIC sebelum mif1/msf1 generik
+  if (brands.has("avif") || brands.has("avis")) {
+    return { ext: ".avif", mime: "image/avif" };
+  }
+  const heicBrands = [
+    "heic",
+    "heix",
+    "hevc",
+    "hevx",
+    "heim",
+    "heis",
+    "hevm",
+    "hevs",
+  ];
+  if (heicBrands.some((b) => brands.has(b))) {
+    return { ext: ".heic", mime: "image/heic" };
+  }
+  if (brands.has("mif1") || brands.has("msf1")) {
+    return { ext: ".heif", mime: "image/heif" };
+  }
+
+  return null;
+}
+
 function detectMagicBytes(buf: Buffer, originalName: string): DetectedFile | null {
   if (buf.length < 4) return null;
+
+  const lowerName = originalName.toLowerCase();
 
   // JPEG: FF D8 FF
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
@@ -38,6 +77,56 @@ function detectMagicBytes(buf: Buffer, originalName: string): DetectedFile | nul
   ) {
     return { ext: ".webp", mime: "image/webp" };
   }
+  // GIF: GIF87a / GIF89a
+  if (buf.length >= 6) {
+    const gifHeader = buf.subarray(0, 6).toString("ascii");
+    if (gifHeader === "GIF87a" || gifHeader === "GIF89a") {
+      return { ext: ".gif", mime: "image/gif" };
+    }
+  }
+  // BMP: 42 4D ("BM")
+  if (buf[0] === 0x42 && buf[1] === 0x4d) {
+    return { ext: ".bmp", mime: "image/bmp" };
+  }
+  // TIFF / DNG (Apple ProRAW): II*\0 or MM\0*
+  const isTiffLE =
+    buf[0] === 0x49 && buf[1] === 0x49 && buf[2] === 0x2a && buf[3] === 0x00;
+  const isTiffBE =
+    buf[0] === 0x4d && buf[1] === 0x4d && buf[2] === 0x00 && buf[3] === 0x2a;
+  if (isTiffLE || isTiffBE) {
+    if (lowerName.endsWith(".dng")) {
+      return { ext: ".dng", mime: "image/x-adobe-dng" };
+    }
+    return { ext: ".tiff", mime: "image/tiff" };
+  }
+  // ICO: 00 00 01 00
+  if (buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0x01 && buf[3] === 0x00) {
+    return { ext: ".ico", mime: "image/x-icon" };
+  }
+  // JPEG XL: FF 0A or container signature
+  if (
+    (buf[0] === 0xff && buf[1] === 0x0a) ||
+    (buf.length >= 12 &&
+      buf[0] === 0x00 &&
+      buf[1] === 0x00 &&
+      buf[2] === 0x00 &&
+      buf[3] === 0x0c &&
+      buf[4] === 0x4a &&
+      buf[5] === 0x58 &&
+      buf[6] === 0x4c &&
+      buf[7] === 0x20 &&
+      buf[8] === 0x0d &&
+      buf[9] === 0x0a &&
+      buf[10] === 0x87 &&
+      buf[11] === 0x0a)
+  ) {
+    return { ext: ".jxl", mime: "image/jxl" };
+  }
+  // HEIC / HEIF / AVIF (iPhone & modern devices ISOBMFF ftyp container)
+  const isobmffImage = detectIsobmffImage(buf);
+  if (isobmffImage) {
+    return isobmffImage;
+  }
   // PDF: %PDF
   if (buf.subarray(0, 4).toString("ascii") === "%PDF") {
     return { ext: ".pdf", mime: "application/pdf" };
@@ -49,7 +138,7 @@ function detectMagicBytes(buf: Buffer, originalName: string): DetectedFile | nul
     buf[2] === 0x03 &&
     buf[3] === 0x04
   ) {
-    if (originalName.toLowerCase().endsWith(".xlsx")) {
+    if (lowerName.endsWith(".xlsx")) {
       return {
         ext: ".xlsx",
         mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -63,7 +152,7 @@ function detectMagicBytes(buf: Buffer, originalName: string): DetectedFile | nul
     buf[2] === 0x11 &&
     buf[3] === 0xe0
   ) {
-    if (originalName.toLowerCase().endsWith(".xls")) {
+    if (lowerName.endsWith(".xls")) {
       return { ext: ".xls", mime: "application/vnd.ms-excel" };
     }
   }
@@ -109,12 +198,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (
-    kind === "image" &&
-    !["image/jpeg", "image/png", "image/webp"].includes(detected.mime)
-  ) {
+  if (kind === "image" && !detected.mime.startsWith("image/")) {
     return NextResponse.json(
-      { error: "Dokumentasi gambar hanya menerima JPG, PNG, atau WEBP." },
+      {
+        error:
+          "Dokumentasi gambar hanya menerima file gambar (JPG, PNG, WEBP, HEIC/HEIF, AVIF, GIF, BMP, TIFF, DNG, dll).",
+      },
       { status: 400 }
     );
   }

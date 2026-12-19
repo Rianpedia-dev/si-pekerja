@@ -156,6 +156,134 @@ describe("API /api/upload and /api/files/[...path]", () => {
     }
   });
 
+  it("accepts iPhone HEIC/HEIF, AVIF, GIF, BMP, TIFF, and DNG formats", async () => {
+    const cases: Array<{
+      name: string;
+      bytes: Buffer;
+      mime: string;
+      expectedExt: string;
+      expectedMime: string;
+    }> = [
+      {
+        name: "IMG_1234.HEIC",
+        bytes: Buffer.from([
+          0x00, 0x00, 0x00, 0x18, ...Buffer.from("ftypheic"),
+          0x00, 0x00, 0x00, 0x00, ...Buffer.from("mif1heic"),
+        ]),
+        mime: "image/heic",
+        expectedExt: ".heic",
+        expectedMime: "image/heic",
+      },
+      {
+        name: "IMG_5678.heic",
+        // Major brand mif1 with compatible brand heic
+        bytes: Buffer.from([
+          0x00, 0x00, 0x00, 0x18, ...Buffer.from("ftypmif1"),
+          0x00, 0x00, 0x00, 0x00, ...Buffer.from("mif1heic"),
+        ]),
+        mime: "",
+        expectedExt: ".heic",
+        expectedMime: "image/heic",
+      },
+      {
+        name: "photo.heif",
+        bytes: Buffer.from([
+          0x00, 0x00, 0x00, 0x14, ...Buffer.from("ftypmif1"),
+          0x00, 0x00, 0x00, 0x00, ...Buffer.from("mif1"),
+        ]),
+        mime: "image/heif",
+        expectedExt: ".heif",
+        expectedMime: "image/heif",
+      },
+      {
+        name: "modern.avif",
+        bytes: Buffer.from([
+          0x00, 0x00, 0x00, 0x18, ...Buffer.from("ftypavif"),
+          0x00, 0x00, 0x00, 0x00, ...Buffer.from("avifmif1"),
+        ]),
+        mime: "image/avif",
+        expectedExt: ".avif",
+        expectedMime: "image/avif",
+      },
+      {
+        name: "anim.gif",
+        bytes: Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00;"),
+        mime: "image/gif",
+        expectedExt: ".gif",
+        expectedMime: "image/gif",
+      },
+      {
+        name: "scan.bmp",
+        bytes: Buffer.from([0x42, 0x4d, 0x00, 0x00, 0x00, 0x00]),
+        mime: "image/bmp",
+        expectedExt: ".bmp",
+        expectedMime: "image/bmp",
+      },
+      {
+        name: "raw.tiff",
+        bytes: Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00]),
+        mime: "image/tiff",
+        expectedExt: ".tiff",
+        expectedMime: "image/tiff",
+      },
+      {
+        name: "IMG_PRORAW.DNG",
+        bytes: Buffer.from([0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08]),
+        mime: "",
+        expectedExt: ".dng",
+        expectedMime: "image/x-adobe-dng",
+      },
+    ];
+
+    for (const c of cases) {
+      const file = new File([new Uint8Array(c.bytes)], c.name, { type: c.mime });
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", "image");
+
+      const uploadRes = await uploadPOST(
+        new NextRequest("http://localhost:3000/api/upload", {
+          method: "POST",
+          body: fd,
+        })
+      );
+      expect(uploadRes.status, `upload failed for ${c.name}`).toBe(200);
+      const json = (await uploadRes.json()) as {
+        fileUrl: string;
+        mimeType: string;
+      };
+      expect(json.fileUrl.endsWith(c.expectedExt), `ext mismatch for ${c.name}`).toBe(true);
+      expect(json.mimeType, `mime mismatch for ${c.name}`).toBe(c.expectedMime);
+
+      const segments = json.fileUrl.replace("/api/files/", "").split("/");
+      const getRes = await filesGET(
+        new NextRequest(`http://localhost:3000${json.fileUrl}`),
+        { params: Promise.resolve({ path: segments }) }
+      );
+      expect(getRes.status, `serve failed for ${c.name}`).toBe(200);
+      expect(getRes.headers.get("Content-Type")).toBe(c.expectedMime);
+    }
+  });
+
+  it("still rejects SVG uploads to prevent XSS", async () => {
+    const svg = new File(
+      [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')],
+      "evil.svg",
+      { type: "image/svg+xml" }
+    );
+    const fd = new FormData();
+    fd.append("file", svg);
+    fd.append("kind", "image");
+
+    const res = await uploadPOST(
+      new NextRequest("http://localhost:3000/api/upload", {
+        method: "POST",
+        body: fd,
+      })
+    );
+    expect(res.status).toBe(400);
+  });
+
   it("blocks path traversal and returns 404 for missing files", async () => {
     const traversalRes = await filesGET(
       new NextRequest("http://localhost:3000/api/files/../../.env"),

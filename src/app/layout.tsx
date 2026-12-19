@@ -3,6 +3,7 @@ import { Inter, Source_Serif_4, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { NetworkStatusBanner } from "@/components/layout/network-status-banner";
 import "./globals.css";
 
 const inter = Inter({
@@ -45,6 +46,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <TooltipProvider delay={150}>
+            <NetworkStatusBanner />
             {children}
             <Toaster richColors position="top-right" />
           </TooltipProvider>

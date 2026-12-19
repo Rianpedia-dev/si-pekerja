@@ -75,6 +75,21 @@ export default function AdminUsersPage() {
   );
   const [resetPass, setResetPass] = React.useState("");
 
+  const createRoleItems = React.useMemo(
+    () => [
+      { value: "operator", label: "Operator (User Input)" },
+      { value: "admin", label: "Admin (Monitoring & Export)" },
+    ],
+    []
+  );
+  const editRoleItems = React.useMemo(
+    () => [
+      { value: "operator", label: "Operator (User Input)" },
+      { value: "admin", label: "Admin" },
+    ],
+    []
+  );
+
   if (currentUser?.role !== "admin") {
     return <AccessDenied />;
   }
@@ -443,6 +458,7 @@ export default function AdminUsersPage() {
             <div className="space-y-1.5">
               <Label>Role</Label>
               <Select
+                items={createRoleItems}
                 value={newRole}
                 onValueChange={(v) => setNewRole((v ?? "operator") as UserRole)}
               >
@@ -495,6 +511,7 @@ export default function AdminUsersPage() {
             <div className="space-y-1.5">
               <Label>Role</Label>
               <Select
+                items={editRoleItems}
                 value={editRole}
                 onValueChange={(v) => setEditRole((v ?? "operator") as UserRole)}
               >

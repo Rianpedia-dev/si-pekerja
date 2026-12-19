@@ -135,6 +135,71 @@
   }
 }
 
+/* Animated Square Grid Loader */
+.bg-loader-grid {
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.08) 1px, transparent 1px);
+  background-size: 50px 50px;
+}
+
+.dark .bg-loader-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.1) 1px, transparent 1px);
+}
+
+@keyframes square-animation {
+  0%,
+  10.5% {
+    left: 0;
+    top: 0;
+  }
+  12.5%,
+  23% {
+    left: 32px;
+    top: 0;
+  }
+  25%,
+  35.5% {
+    left: 64px;
+    top: 0;
+  }
+  37.5%,
+  48% {
+    left: 64px;
+    top: 32px;
+  }
+  50%,
+  60.5% {
+    left: 32px;
+    top: 32px;
+  }
+  62.5%,
+  73% {
+    left: 32px;
+    top: 64px;
+  }
+  75%,
+  85.5% {
+    left: 0;
+    top: 64px;
+  }
+  87.5%,
+  98% {
+    left: 0;
+    top: 32px;
+  }
+  100% {
+    left: 0;
+    top: 0;
+  }
+}
+
+.animate-square {
+  animation: square-animation 10s ease-in-out infinite both;
+}
+
 /* Print styles untuk Export PDF (Landscape A4) */
 @page {
   size: A4 landscape;

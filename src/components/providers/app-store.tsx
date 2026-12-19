@@ -4,6 +4,11 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import {
+  isOfflineBrowser,
+  safeAction,
+  toFriendlyActionError,
+} from "@/lib/error-utils";
+import {
   createPekerjaanAction,
   deletePekerjaanAction,
   generateNextNomorAction,
@@ -39,10 +44,12 @@ import type {
   UserAccount,
   UserRole,
 } from "@/types/domain";
+import { toast } from "sonner";
 
 interface ActionResult<T = undefined> {
   ok: boolean;
   error?: string;
+  offline?: boolean;
   data?: T;
 }
 
@@ -65,7 +72,7 @@ interface AppStoreValue {
     catatan: string
   ) => Promise<ActionResult>;
   deletePekerjaan: (id: string) => Promise<ActionResult>;
-  generateNextNomor: () => Promise<string>;
+  generateNextNomor: () => Promise<string | null>;
   // Master Data
   addInstansi: (nama: string, kode: string) => Promise<ActionResult<Instansi>>;
   deleteInstansi: (id: string) => Promise<ActionResult>;
@@ -78,7 +85,7 @@ interface AppStoreValue {
   // Notifikasi
   markNotificationRead: (id: string) => Promise<ActionResult>;
   markAllNotificationsRead: () => Promise<ActionResult>;
-  runDeadlineCheck: () => Promise<number>;
+  runDeadlineCheck: () => Promise<number | null>;
   // Users (Admin)
   addUser: (data: {
     name: string;
@@ -117,7 +124,6 @@ export function AppStoreProvider({
   const [currentUser, setCurrentUser] =
     React.useState<UserAccount>(initialUser);
 
-  // Sinkronkan state ketika Server Component me-refresh snapshot dari PostgreSQL
   React.useEffect(() => {
     setDb(initialDb);
   }, [initialDb]);
@@ -132,19 +138,38 @@ export function AppStoreProvider({
   );
 
   const logout = React.useCallback(async () => {
-    await authClient.signOut();
-    router.push("/login");
-    router.refresh();
+    if (isOfflineBrowser()) {
+      toast.info("Koneksi internet terputus. Tidak dapat keluar saat offline.");
+      return;
+    }
+    try {
+      await authClient.signOut();
+      router.push("/login");
+      router.refresh();
+    } catch (err) {
+      toast.error(toFriendlyActionError(err).error);
+    }
   }, [router]);
 
-  const generateNextNomor = React.useCallback(async () => {
-    return generateNextNomorAction();
+  const generateNextNomor = React.useCallback(async (): Promise<string | null> => {
+    if (isOfflineBrowser()) {
+      toast.info("Koneksi internet terputus. Isi nomer secara manual atau coba saat online.");
+      return null;
+    }
+    try {
+      return await generateNextNomorAction();
+    } catch (err) {
+      toast.error(toFriendlyActionError(err).error);
+      return null;
+    }
   }, []);
 
   const addPekerjaan = React.useCallback(
     async (input: PekerjaanInput): Promise<ActionResult<{ id: string }>> => {
-      const res = await createPekerjaanAction(input);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => createPekerjaanAction(input));
+      if (!res.ok || !res.id) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
       router.refresh();
       return { ok: true, data: { id: res.id } };
     },
@@ -156,8 +181,10 @@ export function AppStoreProvider({
       id: string,
       input: PekerjaanInput
     ): Promise<ActionResult<{ id: string }>> => {
-      const res = await updatePekerjaanAction(id, input);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => updatePekerjaanAction(id, input));
+      if (!res.ok || !res.id) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
       router.refresh();
       return { ok: true, data: { id: res.id } };
     },
@@ -171,13 +198,15 @@ export function AppStoreProvider({
       statusBaru: PekerjaanStatus,
       catatan: string
     ): Promise<ActionResult> => {
-      const res = await quickUpdateProgresAction({
-        id,
-        bobotBaru,
-        statusBaru,
-        catatan,
-      });
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() =>
+        quickUpdateProgresAction({
+          id,
+          bobotBaru,
+          statusBaru,
+          catatan,
+        })
+      );
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       router.refresh();
       return { ok: true };
     },
@@ -186,8 +215,8 @@ export function AppStoreProvider({
 
   const deletePekerjaan = React.useCallback(
     async (id: string): Promise<ActionResult> => {
-      const res = await deletePekerjaanAction(id);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => deletePekerjaanAction(id));
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       setDb((prev) => ({
         ...prev,
         pekerjaan: prev.pekerjaan.filter((p) => p.id !== id),
@@ -200,19 +229,22 @@ export function AppStoreProvider({
 
   const addInstansi = React.useCallback(
     async (nama: string, kode: string): Promise<ActionResult<Instansi>> => {
-      const res = await createInstansiAction(nama, kode);
-      if (!res.ok) return { ok: false, error: res.error };
-      setDb((prev) => ({ ...prev, instansi: [...prev.instansi, res.data] }));
+      const res = await safeAction(() => createInstansiAction(nama, kode));
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      const created = res.data;
+      setDb((prev) => ({ ...prev, instansi: [...prev.instansi, created] }));
       router.refresh();
-      return { ok: true, data: res.data };
+      return { ok: true, data: created };
     },
     [router]
   );
 
   const deleteInstansi = React.useCallback(
     async (id: string): Promise<ActionResult> => {
-      const res = await deleteInstansiAction(id);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => deleteInstansiAction(id));
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       setDb((prev) => ({
         ...prev,
         instansi: prev.instansi.filter((i) => i.id !== id),
@@ -229,22 +261,27 @@ export function AppStoreProvider({
       kontak: string,
       alamat: string
     ): Promise<ActionResult<Perusahaan>> => {
-      const res = await createPerusahaanAction(nama, kontak, alamat);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() =>
+        createPerusahaanAction(nama, kontak, alamat)
+      );
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      const created = res.data;
       setDb((prev) => ({
         ...prev,
-        perusahaan: [...prev.perusahaan, res.data],
+        perusahaan: [...prev.perusahaan, created],
       }));
       router.refresh();
-      return { ok: true, data: res.data };
+      return { ok: true, data: created };
     },
     [router]
   );
 
   const deletePerusahaan = React.useCallback(
     async (id: string): Promise<ActionResult> => {
-      const res = await deletePerusahaanAction(id);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => deletePerusahaanAction(id));
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       setDb((prev) => ({
         ...prev,
         perusahaan: prev.perusahaan.filter((p) => p.id !== id),
@@ -257,8 +294,11 @@ export function AppStoreProvider({
 
   const markNotificationRead = React.useCallback(
     async (id: string): Promise<ActionResult> => {
-      const res = await markNotificationReadAction(id);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => markNotificationReadAction(id));
+      if (!res.ok) {
+        if (res.error) toast.error(res.error);
+        return { ok: false, error: res.error, offline: res.offline };
+      }
       setDb((prev) => ({
         ...prev,
         notifikasi: prev.notifikasi.map((n) =>
@@ -272,8 +312,11 @@ export function AppStoreProvider({
   );
 
   const markAllNotificationsRead = React.useCallback(async (): Promise<ActionResult> => {
-    const res = await markAllNotificationsReadAction();
-    if (!res.ok) return { ok: false };
+    const res = await safeAction(() => markAllNotificationsReadAction());
+    if (!res.ok) {
+      if (res.error) toast.error(res.error);
+      return { ok: false, error: res.error, offline: res.offline };
+    }
     setDb((prev) => ({
       ...prev,
       notifikasi: prev.notifikasi.map((n) => ({ ...n, isRead: true })),
@@ -282,8 +325,12 @@ export function AppStoreProvider({
     return { ok: true };
   }, [router]);
 
-  const runDeadlineCheck = React.useCallback(async () => {
-    const res = await runDeadlineCheckAction();
+  const runDeadlineCheck = React.useCallback(async (): Promise<number | null> => {
+    const res = await safeAction(() => runDeadlineCheckAction());
+    if (!res.ok || res.added === undefined) {
+      if (res.error) toast.error(res.error);
+      return null;
+    }
     router.refresh();
     return res.added;
   }, [router]);
@@ -295,11 +342,14 @@ export function AppStoreProvider({
       password: string;
       role: UserRole;
     }): Promise<ActionResult<UserAccount>> => {
-      const res = await createUserAccountAction(data);
-      if (!res.ok) return { ok: false, error: res.error };
-      setDb((prev) => ({ ...prev, users: [res.user, ...prev.users] }));
+      const res = await safeAction(() => createUserAccountAction(data));
+      if (!res.ok || !res.user) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      const created = res.user;
+      setDb((prev) => ({ ...prev, users: [created, ...prev.users] }));
       router.refresh();
-      return { ok: true, data: res.user };
+      return { ok: true, data: created };
     },
     [router]
   );
@@ -309,8 +359,8 @@ export function AppStoreProvider({
       id: string,
       data: { name: string; role: UserRole }
     ): Promise<ActionResult> => {
-      const res = await updateUserAccountAction(id, data);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => updateUserAccountAction(id, data));
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       setDb((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
@@ -325,13 +375,14 @@ export function AppStoreProvider({
 
   const toggleBanUser = React.useCallback(
     async (id: string): Promise<ActionResult> => {
-      const res = await toggleBanUserAccountAction(id);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => toggleBanUserAccountAction(id));
+      if (!res.ok || res.banned === undefined) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      const banned = res.banned;
       setDb((prev) => ({
         ...prev,
-        users: prev.users.map((u) =>
-          u.id === id ? { ...u, banned: res.banned } : u
-        ),
+        users: prev.users.map((u) => (u.id === id ? { ...u, banned } : u)),
       }));
       router.refresh();
       return { ok: true };
@@ -341,8 +392,10 @@ export function AppStoreProvider({
 
   const resetUserPassword = React.useCallback(
     async (id: string, newPassword: string): Promise<ActionResult> => {
-      const res = await resetUserPasswordAction(id, newPassword);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() =>
+        resetUserPasswordAction(id, newPassword)
+      );
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       return { ok: true };
     },
     []
@@ -350,8 +403,8 @@ export function AppStoreProvider({
 
   const updatePengaturan = React.useCallback(
     async (next: PengaturanSistem): Promise<ActionResult> => {
-      const res = await updatePengaturanAction(next);
-      if (!res.ok) return { ok: false, error: res.error };
+      const res = await safeAction(() => updatePengaturanAction(next));
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       setDb((prev) => ({ ...prev, pengaturan: next }));
       router.refresh();
       return { ok: true };

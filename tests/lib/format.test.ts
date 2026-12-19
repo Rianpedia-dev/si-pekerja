@@ -3,6 +3,7 @@ import {
   DEADLINE_META,
   STATUS_META,
   STATUS_OPTIONS,
+  formatAngkaID,
   formatFileSize,
   formatPersen,
   formatRupiah,
@@ -12,6 +13,7 @@ import {
   formatTanggalWaktuID,
   generateSvgPlaceholder,
   getInitials,
+  parseAngkaID,
 } from "@/lib/format";
 
 describe("format helpers", () => {
@@ -19,6 +21,15 @@ describe("format helpers", () => {
     expect(formatRupiah(1500000)).toContain("1.500.000");
     expect(formatRupiah(0)).toContain("0");
     expect(formatRupiah(Number.NaN)).toContain("0");
+  });
+
+  it("formats and parses Indonesian thousand-separated currency inputs", () => {
+    expect(formatAngkaID(1500000)).toBe("1.500.000");
+    expect(formatAngkaID(0)).toBe("0");
+    expect(parseAngkaID("1.500.000")).toBe(1500000);
+    expect(parseAngkaID("Rp 250.000.000")).toBe(250000000);
+    expect(parseAngkaID("")).toBe(0);
+    expect(parseAngkaID("abc")).toBe(0);
   });
 
   it("formats compact Rupiah across scales (Rb, Jt, M, T)", () => {

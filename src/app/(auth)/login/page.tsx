@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Building2, Eye, EyeOff } from "lucide-react";
+import { SquareLoader } from "@/components/ui/animated-loader-1";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { isOfflineBrowser, toFriendlyActionError } from "@/lib/error-utils";
 import { toast } from "sonner";
 
 export default function LoginPage() {
@@ -26,6 +28,13 @@ export default function LoginPage() {
   const [error, setError] = React.useState<string | null>(null);
 
   const performSignIn = async (targetEmail: string, targetPassword: string) => {
+    if (isOfflineBrowser()) {
+      setError(
+        "Koneksi internet terputus. Pastikan perangkat terhubung ke internet sebelum masuk."
+      );
+      return;
+    }
+
     setError(null);
     setLoading(true);
     try {
@@ -35,7 +44,20 @@ export default function LoginPage() {
       });
 
       if (res.error) {
-        setError(res.error.message || "Email atau kata sandi salah.");
+        const msg = (res.error.message || "").toLowerCase();
+        if (
+          msg.includes("invalid") ||
+          msg.includes("credential") ||
+          msg.includes("password")
+        ) {
+          setError("Email atau kata sandi tidak sesuai.");
+        } else if (msg.includes("banned")) {
+          setError("Akun Anda sedang dinonaktifkan oleh Administrator.");
+        } else {
+          setError(
+            "Layanan sedang dalam pemeliharaan singkat. Silakan coba beberapa saat lagi."
+          );
+        }
         return;
       }
 
@@ -43,8 +65,8 @@ export default function LoginPage() {
       const role = (res.data?.user as { role?: string } | undefined)?.role;
       router.push(role === "admin" ? "/dashboard" : "/pekerjaan");
       router.refresh();
-    } catch {
-      setError("Terjadi kesalahan saat menghubungi server autentikasi.");
+    } catch (err) {
+      setError(toFriendlyActionError(err).error);
     } finally {
       setLoading(false);
     }
@@ -143,7 +165,13 @@ export default function LoginPage() {
                 className="h-10 w-full sm:h-9"
                 disabled={loading}
               >
-                {loading && <Loader2 className="size-4 mr-1.5 animate-spin" />}
+                {loading && (
+                  <SquareLoader
+                    size="xs"
+                    className="mr-2"
+                    squareClassName="bg-primary-foreground"
+                  />
+                )}
                 Masuk
               </Button>
             </form>

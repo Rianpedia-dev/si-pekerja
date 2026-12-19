@@ -7,6 +7,7 @@ import { useTheme } from "next-themes";
 import {
   AlertTriangle,
   Bell,
+  Building2,
   CheckCheck,
   Clock,
   LogOut,
@@ -71,9 +72,20 @@ export function Topbar() {
   return (
     <header className="no-print sticky top-0 z-30 flex h-14 md:h-13 shrink-0 items-center justify-between gap-2 border-b border-border bg-background/95 px-3 sm:px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <div className="flex min-w-0 items-center gap-2">
-        <SidebarTrigger className="-ml-1 size-9 md:size-7" />
-        <Separator orientation="vertical" className="h-4" />
-        <h1 className="truncate text-sm font-semibold text-foreground sm:text-base">
+        <SidebarTrigger className="hidden md:inline-flex -ml-1 size-7" />
+        <Separator orientation="vertical" className="hidden md:block h-4" />
+        <Link
+          href={currentUser.role === "admin" ? "/dashboard" : "/pekerjaan"}
+          className="flex min-w-0 items-center gap-2 md:hidden"
+        >
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Building2 className="size-4" />
+          </span>
+          <span className="truncate text-sm font-bold tracking-tight text-foreground">
+            SIPEKERJA
+          </span>
+        </Link>
+        <h1 className="hidden md:block truncate text-sm font-semibold text-foreground sm:text-base">
           {getPageTitle(pathname)}
         </h1>
       </div>
@@ -110,8 +122,10 @@ export function Topbar() {
                 <button
                   type="button"
                   onClick={async () => {
-                    await markAllNotificationsRead();
-                    toast.success("Semua ditandai dibaca.");
+                    const res = await markAllNotificationsRead();
+                    if (res.ok) {
+                      toast.success("Semua ditandai dibaca.");
+                    }
                   }}
                   className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
                 >
@@ -164,11 +178,11 @@ export function Topbar() {
           </PopoverContent>
         </Popover>
 
-        {/* Theme toggle */}
+        {/* Theme toggle (desktop/iPad; di mobile berada di dalam sidebar) */}
         <Button
           variant="ghost"
           size="icon"
-          className="size-9 md:size-8"
+          className="hidden md:inline-flex size-8"
           aria-label="Ganti Tema"
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
         >
@@ -179,14 +193,14 @@ export function Topbar() {
           )}
         </Button>
 
-        {/* User Menu */}
+        {/* User Menu (desktop/iPad; di mobile berada di dalam sidebar) */}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-9 md:size-8 rounded-full ml-0.5"
+                className="hidden md:inline-flex size-8 rounded-full ml-0.5"
               >
                 <Avatar className="size-7">
                   <AvatarFallback className="bg-accent text-accent-foreground text-[11px] font-semibold">
@@ -218,6 +232,9 @@ export function Topbar() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {/* Mobile hamburger menu di sebelah kanan */}
+        <SidebarTrigger className="md:hidden ml-0.5 size-9 shrink-0" />
       </div>
     </header>
   );

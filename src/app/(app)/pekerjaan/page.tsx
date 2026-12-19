@@ -65,6 +65,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { AnimatedLoader } from "@/components/ui/animated-loader-1";
 import { DeadlineBadge, StatusBadge } from "@/components/shared/badges";
 import { PdfPreviewDialog } from "@/components/pekerjaan/pdf-preview-dialog";
 import { useAppStore } from "@/components/providers/app-store";
@@ -111,6 +112,35 @@ function PekerjaanListContent() {
   const [openFilterSheet, setOpenFilterSheet] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Pekerjaan | null>(null);
   const [openPdf, setOpenPdf] = React.useState(false);
+
+  const instansiItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Instansi" },
+      ...db.instansi.map((ins) => ({ value: ins.id, label: ins.nama })),
+    ],
+    [db.instansi]
+  );
+  const statusItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Status" },
+      ...STATUS_OPTIONS.map((st) => ({
+        value: st,
+        label: STATUS_META[st].label,
+      })),
+    ],
+    []
+  );
+  const urgensiItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Masa" },
+      { value: "PERHATIAN", label: "Perlu Perhatian" },
+      { value: "OVERDUE", label: "Terlambat" },
+      { value: "KRITIS", label: "Kritis (H-3)" },
+      { value: "H7", label: "Mendekati (H-7)" },
+      { value: "AMAN", label: "Aman" },
+    ],
+    []
+  );
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -293,20 +323,25 @@ function PekerjaanListContent() {
   return (
     <div className="space-y-3.5 sm:space-y-4">
       {/* Toolbar responsif */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-wrap items-end gap-2">
           {/* Search input */}
-          <div className="relative flex-1 min-w-[180px] sm:flex-initial sm:w-64">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Cari nomer, pekerjaan, instansi…"
-              className="pl-8 h-9 md:h-8 text-sm md:text-xs bg-card"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-            />
+          <div className="flex flex-col gap-1 flex-1 min-w-[180px] sm:flex-initial sm:w-64">
+            <span className="hidden md:block text-[11px] font-medium text-muted-foreground">
+              Pencarian
+            </span>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Cari nomer, pekerjaan, instansi…"
+                className="pl-8 h-9 md:h-8 text-sm md:text-xs bg-card"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
           </div>
 
           {/* Mobile Filter Sheet Trigger (< md) */}
@@ -338,6 +373,7 @@ function PekerjaanListContent() {
                 <div className="space-y-1.5">
                   <Label className="text-xs">Instansi</Label>
                   <Select
+                    items={instansiItems}
                     value={instansiFilter}
                     onValueChange={(v) => {
                       setInstansiFilter(v ?? "ALL");
@@ -348,7 +384,7 @@ function PekerjaanListContent() {
                       <SelectValue placeholder="Instansi" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">Semua Instansi</SelectItem>
+                      <SelectItem value="ALL">Instansi</SelectItem>
                       {db.instansi.map((ins) => (
                         <SelectItem key={ins.id} value={ins.id}>
                           {ins.nama}
@@ -361,6 +397,7 @@ function PekerjaanListContent() {
                 <div className="space-y-1.5">
                   <Label className="text-xs">Status</Label>
                   <Select
+                    items={statusItems}
                     value={statusFilter}
                     onValueChange={(v) => {
                       setStatusFilter(v ?? "ALL");
@@ -371,7 +408,7 @@ function PekerjaanListContent() {
                       <SelectValue placeholder="Status" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">Semua Status</SelectItem>
+                      <SelectItem value="ALL">Status</SelectItem>
                       {STATUS_OPTIONS.map((st) => (
                         <SelectItem key={st} value={st}>
                           {STATUS_META[st].label}
@@ -384,6 +421,7 @@ function PekerjaanListContent() {
                 <div className="space-y-1.5">
                   <Label className="text-xs">Urgensi Masa</Label>
                   <Select
+                    items={urgensiItems}
                     value={urgensiFilter}
                     onValueChange={(v) => {
                       setUrgensiFilter(v ?? "ALL");
@@ -394,7 +432,7 @@ function PekerjaanListContent() {
                       <SelectValue placeholder="Masa" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">Semua Masa</SelectItem>
+                      <SelectItem value="ALL">Masa</SelectItem>
                       <SelectItem value="PERHATIAN">Perlu Perhatian</SelectItem>
                       <SelectItem value="OVERDUE">Terlambat</SelectItem>
                       <SelectItem value="KRITIS">Kritis (H-3)</SelectItem>
@@ -426,66 +464,84 @@ function PekerjaanListContent() {
           </Sheet>
 
           {/* Desktop & iPad inline filter dropdowns (md+) */}
-          <div className="hidden md:flex md:flex-wrap md:items-center md:gap-2">
-            <Select
-              value={instansiFilter}
-              onValueChange={(v) => {
-                setInstansiFilter(v ?? "ALL");
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="h-8 w-[165px] text-xs bg-card">
-                <SelectValue placeholder="Instansi" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">Semua Instansi</SelectItem>
-                {db.instansi.map((ins) => (
-                  <SelectItem key={ins.id} value={ins.id}>
-                    {ins.nama}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="hidden md:flex md:flex-wrap md:items-end md:gap-2">
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Instansi
+              </span>
+              <Select
+                items={instansiItems}
+                value={instansiFilter}
+                onValueChange={(v) => {
+                  setInstansiFilter(v ?? "ALL");
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-8 w-[220px] text-xs bg-card">
+                  <SelectValue placeholder="Pilih instansi" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Instansi</SelectItem>
+                  {db.instansi.map((ins) => (
+                    <SelectItem key={ins.id} value={ins.id}>
+                      {ins.nama}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-            <Select
-              value={statusFilter}
-              onValueChange={(v) => {
-                setStatusFilter(v ?? "ALL");
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="h-8 w-[130px] text-xs bg-card">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">Semua Status</SelectItem>
-                {STATUS_OPTIONS.map((st) => (
-                  <SelectItem key={st} value={st}>
-                    {STATUS_META[st].label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Status
+              </span>
+              <Select
+                items={statusItems}
+                value={statusFilter}
+                onValueChange={(v) => {
+                  setStatusFilter(v ?? "ALL");
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-8 w-[140px] text-xs bg-card">
+                  <SelectValue placeholder="Pilih status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Status</SelectItem>
+                  {STATUS_OPTIONS.map((st) => (
+                    <SelectItem key={st} value={st}>
+                      {STATUS_META[st].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-            <Select
-              value={urgensiFilter}
-              onValueChange={(v) => {
-                setUrgensiFilter(v ?? "ALL");
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="h-8 w-[140px] text-xs bg-card">
-                <SelectValue placeholder="Masa" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">Semua Masa</SelectItem>
-                <SelectItem value="PERHATIAN">Perlu Perhatian</SelectItem>
-                <SelectItem value="OVERDUE">Terlambat</SelectItem>
-                <SelectItem value="KRITIS">Kritis (H-3)</SelectItem>
-                <SelectItem value="H7">Mendekati (H-7)</SelectItem>
-                <SelectItem value="AMAN">Aman</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Urgensi Masa
+              </span>
+              <Select
+                items={urgensiItems}
+                value={urgensiFilter}
+                onValueChange={(v) => {
+                  setUrgensiFilter(v ?? "ALL");
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-8 w-[150px] text-xs bg-card">
+                  <SelectValue placeholder="Pilih masa" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Masa</SelectItem>
+                  <SelectItem value="PERHATIAN">Perlu Perhatian</SelectItem>
+                  <SelectItem value="OVERDUE">Terlambat</SelectItem>
+                  <SelectItem value="KRITIS">Kritis (H-3)</SelectItem>
+                  <SelectItem value="H7">Mendekati (H-7)</SelectItem>
+                  <SelectItem value="AMAN">Aman</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
             {hasFilter && (
               <Button
@@ -720,7 +776,7 @@ function PekerjaanListContent() {
                     <ArrowUpDown className="size-3" />
                   </button>
                 </TableHead>
-                <TableHead className="min-w-[105px]">
+                <TableHead className="w-[84px]">
                   <button
                     type="button"
                     onClick={() => toggleSort("bobot")}
@@ -830,12 +886,9 @@ function PekerjaanListContent() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2 min-w-[92px]">
-                          <Progress value={p.bobotProgres} className="h-1.5 flex-1" />
-                          <span className="w-9 text-right text-[11px] font-medium tabular-nums">
-                            {formatPersen(p.bobotProgres, 0)}
-                          </span>
-                        </div>
+                        <span className="text-xs font-medium tabular-nums">
+                          {formatPersen(p.bobotProgres, 0)}
+                        </span>
                       </TableCell>
                       <TableCell>
                         <StatusBadge
@@ -928,13 +981,7 @@ function PekerjaanListContent() {
 
 export default function PekerjaanPage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="p-6 text-center text-xs text-muted-foreground">
-          Memuat…
-        </div>
-      }
-    >
+    <React.Suspense fallback={<AnimatedLoader fullScreen={false} />}>
       <PekerjaanListContent />
     </React.Suspense>
   );

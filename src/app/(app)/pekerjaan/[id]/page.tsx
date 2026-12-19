@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Building,
   Calendar,
+  Download,
   FileSpreadsheet,
   History,
   ImageIcon,
@@ -61,7 +62,6 @@ import { DeadlineBadge, StatusBadge } from "@/components/shared/badges";
 import { useAppStore } from "@/components/providers/app-store";
 import { computeDeadlineInfo, needsAttention } from "@/lib/deadline";
 import {
-  formatFileSize,
   formatPersen,
   formatRupiah,
   formatTanggalID,
@@ -105,12 +105,51 @@ export default function PekerjaanDetailPage() {
   );
   const [catatan, setCatatan] = React.useState("");
 
+  const statusItems = React.useMemo(
+    () => STATUS_OPTIONS.map((st) => ({ value: st, label: STATUS_META[st].label })),
+    []
+  );
+
   React.useEffect(() => {
     if (pekerjaan) {
       setNextBobot(pekerjaan.bobotProgres);
       setNextStatus(pekerjaan.status);
     }
   }, [pekerjaan]);
+
+  const handleDownloadImage = React.useCallback(async (img: PekerjaanGambar) => {
+    const downloadName = img.fileName?.trim() || `dokumentasi-${img.id}`;
+    try {
+      let blobUrl: string | null = null;
+      let href = img.fileUrl;
+
+      if (img.fileUrl.startsWith("data:") || img.fileUrl.startsWith("/")) {
+        const res = await fetch(img.fileUrl);
+        if (!res.ok) throw new Error("Gagal mengambil file gambar.");
+        const blob = await res.blob();
+        blobUrl = URL.createObjectURL(blob);
+        href = blobUrl;
+      }
+
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = downloadName;
+      if (!blobUrl) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      if (blobUrl) {
+        setTimeout(() => URL.revokeObjectURL(blobUrl!), 1000);
+      }
+      toast.success("Mengunduh gambar dokumentasi…");
+    } catch {
+      toast.error("Gagal mengunduh gambar.");
+    }
+  }, []);
 
   if (!pekerjaan) {
     return (
@@ -381,30 +420,47 @@ export default function PekerjaanDetailPage() {
               ) : (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {pekerjaan.gambar.map((img) => (
-                    <button
+                    <div
                       key={img.id}
-                      type="button"
-                      onClick={() => setLightboxImg(img)}
-                      className="group overflow-hidden rounded-xl border border-border bg-card text-left transition-all hover:border-primary/50 hover:shadow-sm"
+                      className="group overflow-hidden rounded-xl border border-border bg-card transition-all hover:border-primary/50 hover:shadow-sm"
                     >
-                      <div className="aspect-[16/10] overflow-hidden bg-muted">
+                      <button
+                        type="button"
+                        onClick={() => setLightboxImg(img)}
+                        aria-label="Perbesar gambar"
+                        className="block w-full aspect-[16/10] overflow-hidden bg-muted cursor-pointer"
+                      >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={img.fileUrl}
                           alt={img.caption || img.fileName}
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
+                      </button>
+                      <div className="flex items-center justify-between gap-2 p-3">
+                        <div className="min-w-0 space-y-0.5">
+                          {img.caption && (
+                            <p className="text-xs font-semibold text-foreground line-clamp-1">
+                              {img.caption}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-muted-foreground">
+                            Diunggah {formatTanggalID(img.createdAt)}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="size-8 shrink-0"
+                          aria-label="Unduh gambar"
+                          title="Unduh gambar"
+                          onClick={() => void handleDownloadImage(img)}
+                        >
+                          <Download className="size-4" />
+                        </Button>
                       </div>
-                      <div className="p-3 space-y-0.5">
-                        <p className="text-xs font-semibold text-foreground line-clamp-1">
-                          {img.caption || img.fileName}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {formatFileSize(img.fileSize)} •{" "}
-                          {formatTanggalID(img.createdAt)}
-                        </p>
-                      </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -465,14 +521,28 @@ export default function PekerjaanDetailPage() {
         onOpenChange={(open) => !open && setLightboxImg(null)}
       >
         <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-3xl p-2 overflow-hidden">
-          <DialogHeader className="px-3 pt-2 pb-1 pr-8">
-            <DialogTitle className="text-sm truncate">
-              {lightboxImg?.caption || lightboxImg?.fileName}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              {lightboxImg?.fileName} • Diunggah{" "}
-              {formatTanggalWaktuID(lightboxImg?.createdAt)}
-            </DialogDescription>
+          <DialogHeader className="flex-row items-start justify-between gap-2 px-3 pt-2 pb-1 pr-10 space-y-0">
+            <div className="min-w-0 space-y-0.5">
+              <DialogTitle className="text-sm truncate">
+                {lightboxImg?.caption || "Dokumentasi Foto"}
+              </DialogTitle>
+              <DialogDescription className="text-xs">
+                Diunggah {formatTanggalWaktuID(lightboxImg?.createdAt)}
+              </DialogDescription>
+            </div>
+            {lightboxImg && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-8 shrink-0"
+                aria-label="Unduh gambar"
+                title="Unduh gambar"
+                onClick={() => void handleDownloadImage(lightboxImg)}
+              >
+                <Download className="size-4" />
+              </Button>
+            )}
           </DialogHeader>
           {lightboxImg && (
             // eslint-disable-next-line @next/next/no-img-element
@@ -520,8 +590,10 @@ export default function PekerjaanDetailPage() {
                 min={0}
                 max={100}
                 step={0.5}
+                showTooltip
+                formatLabel={(v) => `${Number(v.toFixed(1))}%`}
                 onValueChange={(val) => {
-                  const n = Array.isArray(val) ? val[0] : val;
+                  const n = val[0] ?? 0;
                   setNextBobot(n);
                   if (n === 100) setNextStatus("SELESAI");
                 }}
@@ -531,6 +603,7 @@ export default function PekerjaanDetailPage() {
             <div className="space-y-1.5">
               <Label>Status</Label>
               <Select
+                items={statusItems}
                 value={nextStatus}
                 onValueChange={(v) =>
                   setNextStatus((v ?? "BERJALAN") as PekerjaanStatus)

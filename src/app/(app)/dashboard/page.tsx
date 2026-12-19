@@ -8,10 +8,12 @@ import {
   FileSpreadsheet,
   Printer,
   RotateCcw,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
+import { Label } from "@/components/ui/label";
+import { Folder } from "@/components/ui/folder-components";
 import {
   Select,
   SelectContent,
@@ -19,6 +21,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,6 +59,7 @@ export default function DashboardPage() {
   const [selectedYear, setSelectedYear] = React.useState<string>("ALL");
   const [selectedInstansi, setSelectedInstansi] = React.useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = React.useState<string>("ALL");
+  const [openFilterSheet, setOpenFilterSheet] = React.useState(false);
   const [openPdf, setOpenPdf] = React.useState(false);
 
   const isAdmin = currentUser?.role === "admin";
@@ -157,63 +169,222 @@ export default function DashboardPage() {
     return params.toString();
   }, [selectedYear, selectedInstansi, selectedStatus, filterSummary]);
 
-  const hasFilter =
-    selectedYear !== "ALL" ||
-    selectedInstansi !== "ALL" ||
-    selectedStatus !== "ALL";
+  const activeFilterCount =
+    (selectedYear !== "ALL" ? 1 : 0) +
+    (selectedStatus !== "ALL" ? 1 : 0) +
+    (selectedInstansi !== "ALL" ? 1 : 0);
+  const hasFilter = activeFilterCount > 0;
+
+  const resetFilters = () => {
+    setSelectedYear("ALL");
+    setSelectedInstansi("ALL");
+    setSelectedStatus("ALL");
+  };
+
+  const yearItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Tahun" },
+      { value: "2026", label: "2026" },
+      { value: "2025", label: "2025" },
+    ],
+    []
+  );
+  const statusItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Status" },
+      ...STATUS_OPTIONS.map((st) => ({
+        value: st,
+        label: STATUS_META[st].label,
+      })),
+    ],
+    []
+  );
+  const instansiItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Instansi" },
+      ...db.instansi.map((ins) => ({ value: ins.id, label: ins.nama })),
+    ],
+    [db.instansi]
+  );
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* Filter responsif: grid 2 kolom di mobile, inline di md+ */}
-      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
-          <Select
-            value={selectedYear}
-            onValueChange={(v) => setSelectedYear(v ?? "ALL")}
-          >
-            <SelectTrigger className="w-full md:w-[125px] h-9 md:h-8 text-xs bg-card">
-              <SelectValue placeholder="Tahun" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">Semua Tahun</SelectItem>
-              <SelectItem value="2026">2026</SelectItem>
-              <SelectItem value="2025">2025</SelectItem>
-            </SelectContent>
-          </Select>
+    <div className="flex flex-col gap-4 sm:gap-5">
+      {/* Filter responsif: Sheet di mobile, inline dropdown di md+ */}
+      <div className="order-2 flex items-center justify-between gap-2 md:items-end">
+        {/* Mobile Filter Sheet Trigger (< md) */}
+        <Sheet open={openFilterSheet} onOpenChange={setOpenFilterSheet}>
+          <SheetTrigger
+            render={
+              <Button
+                variant="outline"
+                className="relative h-9 px-3 text-xs md:hidden"
+              >
+                <SlidersHorizontal className="size-3.5 mr-1.5" />
+                Filter
+                {activeFilterCount > 0 && (
+                  <span className="ml-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </Button>
+            }
+          />
+          <SheetContent side="bottom" className="rounded-t-2xl">
+            <SheetHeader>
+              <SheetTitle className="text-base">Filter Dashboard</SheetTitle>
+              <SheetDescription className="text-xs">
+                Saring ringkasan berdasarkan tahun, status, dan instansi.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="space-y-3 px-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Tahun</Label>
+                <Select
+                  items={yearItems}
+                  value={selectedYear}
+                  onValueChange={(v) => setSelectedYear(v ?? "ALL")}
+                >
+                  <SelectTrigger className="h-10 w-full text-sm">
+                    <SelectValue placeholder="Pilih tahun" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Tahun</SelectItem>
+                    <SelectItem value="2026">2026</SelectItem>
+                    <SelectItem value="2025">2025</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-          <Select
-            value={selectedStatus}
-            onValueChange={(v) => setSelectedStatus(v ?? "ALL")}
-          >
-            <SelectTrigger className="w-full md:w-[135px] h-9 md:h-8 text-xs bg-card">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">Semua Status</SelectItem>
-              {STATUS_OPTIONS.map((st) => (
-                <SelectItem key={st} value={st}>
-                  {STATUS_META[st].label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Status</Label>
+                <Select
+                  items={statusItems}
+                  value={selectedStatus}
+                  onValueChange={(v) => setSelectedStatus(v ?? "ALL")}
+                >
+                  <SelectTrigger className="h-10 w-full text-sm">
+                    <SelectValue placeholder="Pilih status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Status</SelectItem>
+                    {STATUS_OPTIONS.map((st) => (
+                      <SelectItem key={st} value={st}>
+                        {STATUS_META[st].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-          <Select
-            value={selectedInstansi}
-            onValueChange={(v) => setSelectedInstansi(v ?? "ALL")}
-          >
-            <SelectTrigger className="col-span-2 w-full md:w-[190px] h-9 md:h-8 text-xs bg-card">
-              <SelectValue placeholder="Instansi" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">Semua Instansi</SelectItem>
-              {db.instansi.map((ins) => (
-                <SelectItem key={ins.id} value={ins.id}>
-                  {ins.nama}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Instansi</Label>
+                <Select
+                  items={instansiItems}
+                  value={selectedInstansi}
+                  onValueChange={(v) => setSelectedInstansi(v ?? "ALL")}
+                >
+                  <SelectTrigger className="h-10 w-full text-sm">
+                    <SelectValue placeholder="Pilih instansi" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Instansi</SelectItem>
+                    {db.instansi.map((ins) => (
+                      <SelectItem key={ins.id} value={ins.id}>
+                        {ins.nama}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <SheetFooter className="grid grid-cols-2 gap-2 pt-4">
+              <Button
+                variant="outline"
+                className="h-10"
+                onClick={() => {
+                  resetFilters();
+                  setOpenFilterSheet(false);
+                }}
+              >
+                Reset
+              </Button>
+              <Button
+                className="h-10"
+                onClick={() => setOpenFilterSheet(false)}
+              >
+                Terapkan
+              </Button>
+            </SheetFooter>
+          </SheetContent>
+        </Sheet>
+
+        {/* Desktop & iPad inline filter dropdowns (md+) */}
+        <div className="hidden md:flex md:flex-wrap md:items-end md:gap-2.5">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Tahun
+            </span>
+            <Select
+              items={yearItems}
+              value={selectedYear}
+              onValueChange={(v) => setSelectedYear(v ?? "ALL")}
+            >
+              <SelectTrigger className="w-[130px] h-8 text-xs bg-card">
+                <SelectValue placeholder="Pilih tahun" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Tahun</SelectItem>
+                <SelectItem value="2026">2026</SelectItem>
+                <SelectItem value="2025">2025</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Status
+            </span>
+            <Select
+              items={statusItems}
+              value={selectedStatus}
+              onValueChange={(v) => setSelectedStatus(v ?? "ALL")}
+            >
+              <SelectTrigger className="w-[145px] h-8 text-xs bg-card">
+                <SelectValue placeholder="Pilih status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Status</SelectItem>
+                {STATUS_OPTIONS.map((st) => (
+                  <SelectItem key={st} value={st}>
+                    {STATUS_META[st].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Instansi
+            </span>
+            <Select
+              items={instansiItems}
+              value={selectedInstansi}
+              onValueChange={(v) => setSelectedInstansi(v ?? "ALL")}
+            >
+              <SelectTrigger className="w-[240px] h-8 text-xs bg-card">
+                <SelectValue placeholder="Pilih instansi" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Instansi</SelectItem>
+                {db.instansi.map((ins) => (
+                  <SelectItem key={ins.id} value={ins.id}>
+                    {ins.nama}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <div className="flex items-center justify-end gap-2">
@@ -221,12 +392,8 @@ export default function DashboardPage() {
             <Button
               variant="ghost"
               size="sm"
-              className="h-9 md:h-8 text-xs px-2.5"
-              onClick={() => {
-                setSelectedYear("ALL");
-                setSelectedInstansi("ALL");
-                setSelectedStatus("ALL");
-              }}
+              className="hidden md:inline-flex h-8 text-xs px-2.5"
+              onClick={resetFilters}
             >
               <RotateCcw className="size-3 mr-1" />
               Reset
@@ -263,63 +430,50 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* 4 KPI Ringkas */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-4 lg:gap-4">
-        <Card>
-          <CardContent className="p-3.5 sm:p-4 space-y-1">
-            <p className="text-[11px] sm:text-xs text-muted-foreground">Total Pekerjaan</p>
-            <p className="text-xl sm:text-2xl font-bold tabular-nums">{kpi.total}</p>
-            <p className="text-[11px] text-muted-foreground">
-              {kpi.selesai} selesai
-            </p>
-          </CardContent>
-        </Card>
+      {/* 4 KPI Folder Cards */}
+      <div className="order-1 grid grid-cols-2 gap-3 sm:gap-3.5 md:grid-cols-4 lg:gap-4">
+        <Folder
+          fullWidth
+          color="black"
+          label="Total Pekerjaan"
+          value={kpi.total}
+        />
 
-        <Card>
-          <CardContent className="p-3.5 sm:p-4 space-y-1.5">
-            <p className="text-[11px] sm:text-xs text-muted-foreground">Rata-rata Bobot</p>
-            <p className="text-xl sm:text-2xl font-bold tabular-nums text-primary">
-              {formatPersen(kpi.avgBobot)}
-            </p>
-            <Progress value={kpi.avgBobot} className="h-1.5" />
-          </CardContent>
-        </Card>
+        <Folder
+          fullWidth
+          color="blue"
+          label="Rata-rata Bobot"
+          value={formatPersen(kpi.avgBobot)}
+          footer={
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/25">
+              <div
+                className="h-full rounded-full bg-white transition-all duration-300"
+                style={{ width: `${Math.max(0, Math.min(100, kpi.avgBobot))}%` }}
+              />
+            </div>
+          }
+        />
 
-        <Card>
-          <CardContent className="p-3.5 sm:p-4 space-y-1">
-            <p className="text-[11px] sm:text-xs text-muted-foreground">Total Nilai</p>
-            <p
-              className="text-xl sm:text-2xl font-bold tabular-nums"
-              title={formatRupiah(kpi.totalNilai)}
-            >
-              {formatRupiahCompact(kpi.totalNilai)}
-            </p>
-            <p
-              className="text-[11px] text-muted-foreground truncate"
-              title={formatRupiah(kpi.totalRab)}
-            >
-              RAB: {formatRupiahCompact(kpi.totalRab)}
-            </p>
-          </CardContent>
-        </Card>
+        <Folder
+          fullWidth
+          color="orange"
+          label="Total Nilai"
+          value={formatRupiahCompact(kpi.totalNilai)}
+          valueTitle={formatRupiah(kpi.totalNilai)}
+        />
 
         <Link href="/pekerjaan?urgensi=PERHATIAN" className="block">
-          <Card className="h-full transition-colors hover:border-destructive/60">
-            <CardContent className="p-3.5 sm:p-4 space-y-1">
-              <p className="text-[11px] sm:text-xs text-muted-foreground">Perhatian Masa</p>
-              <p className="text-xl sm:text-2xl font-bold tabular-nums text-destructive">
-                {kpi.attentionTotal}
-              </p>
-              <p className="text-[11px] text-muted-foreground truncate">
-                {kpi.overdueCount} terlambat • {kpi.soonCount} dekat
-              </p>
-            </CardContent>
-          </Card>
+          <Folder
+            fullWidth
+            color="red"
+            label="Perhatian Masa"
+            value={kpi.attentionTotal}
+          />
         </Link>
       </div>
 
       {/* Baris Grafik 1 */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="order-3 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <TrafikChartCard
           pekerjaan={filteredPekerjaan}
           selectedYear={selectedYear}
@@ -328,7 +482,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Baris Grafik 2 + Peringatan Masa Ringkas */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="order-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <BobotProgresBarCard
           pekerjaan={filteredPekerjaan}
           instansiList={db.instansi}

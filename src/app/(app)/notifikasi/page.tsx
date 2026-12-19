@@ -92,6 +92,7 @@ export default function NotifikasiPage() {
             className="h-9 md:h-8 px-3 text-xs"
             onClick={async () => {
               const added = await runDeadlineCheck();
+              if (added === null) return;
               toast.success(
                 added > 0
                   ? `Pengecekan selesai: ${added} notifikasi baru dibuat.`
@@ -106,8 +107,10 @@ export default function NotifikasiPage() {
             <Button
               className="h-9 md:h-8 px-3 text-xs"
               onClick={async () => {
-                await markAllNotificationsRead();
-                toast.success("Semua notifikasi ditandai sudah dibaca.");
+                const res = await markAllNotificationsRead();
+                if (res.ok) {
+                  toast.success("Semua notifikasi ditandai sudah dibaca.");
+                }
               }}
             >
               <CheckCheck className="size-3.5 mr-1.5" />
@@ -238,8 +241,10 @@ export default function NotifikasiPage() {
                         variant="outline"
                         className="h-9 md:h-8 px-3 text-xs"
                         onClick={async () => {
-                          await markNotificationRead(notif.id);
-                          toast.success("Notifikasi ditandai sudah dibaca.");
+                          const res = await markNotificationRead(notif.id);
+                          if (res.ok) {
+                            toast.success("Notifikasi ditandai sudah dibaca.");
+                          }
                         }}
                       >
                         <Check className="size-3.5 mr-1" />

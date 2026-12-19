@@ -11,6 +11,21 @@ export function formatRupiah(amount: number): string {
   }).format(Number.isFinite(amount) ? amount : 0);
 }
 
+export function formatAngkaID(amount: number): string {
+  const safe = Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : 0;
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: 0,
+  }).format(safe);
+}
+
+export function parseAngkaID(raw: string): number {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return 0;
+  const parsed = Number(digits);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.min(parsed, 999_999_999_999_999);
+}
+
 export function formatRupiahCompact(amount: number): string {
   const abs = Math.abs(amount);
   const sign = amount < 0 ? "-" : "";
