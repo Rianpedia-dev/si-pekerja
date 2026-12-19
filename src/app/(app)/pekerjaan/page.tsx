@@ -323,10 +323,10 @@ function PekerjaanListContent() {
   return (
     <div className="space-y-3.5 sm:space-y-4">
       {/* Toolbar responsif */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 md:flex-col md:items-stretch md:gap-2.5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="contents md:flex md:flex-wrap md:items-end md:gap-2">
           {/* Search input */}
-          <div className="flex flex-col gap-1 flex-1 min-w-[180px] sm:flex-initial sm:w-64">
+          <div className="order-1 flex w-full flex-col gap-1 md:order-none md:w-64">
             <span className="hidden md:block text-[11px] font-medium text-muted-foreground">
               Pencarian
             </span>
@@ -350,7 +350,7 @@ function PekerjaanListContent() {
               render={
                 <Button
                   variant="outline"
-                  className="relative h-9 px-3 text-xs md:hidden"
+                  className="order-2 relative h-9 px-3 text-xs md:hidden"
                 >
                   <SlidersHorizontal className="size-3.5 mr-1.5" />
                   Filter
@@ -558,7 +558,7 @@ function PekerjaanListContent() {
         </div>
 
         {/* Tombol Export & Tambah */}
-        <div className="flex items-center justify-end gap-2">
+        <div className="order-3 flex items-center justify-end gap-2 md:order-none">
           {isAdmin && (
             <DropdownMenu>
               <DropdownMenuTrigger
