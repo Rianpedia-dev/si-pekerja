@@ -1,0 +1,595 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Building,
+  Calendar,
+  FileSpreadsheet,
+  History,
+  ImageIcon,
+  Pencil,
+  Trash2,
+  TrendingUp,
+  User,
+  Wallet,
+} from "lucide-react";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Slider } from "@/components/ui/slider";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { DeadlineBadge, StatusBadge } from "@/components/shared/badges";
+import { useAppStore } from "@/components/providers/app-store";
+import { computeDeadlineInfo, needsAttention } from "@/lib/deadline";
+import {
+  formatFileSize,
+  formatPersen,
+  formatRupiah,
+  formatTanggalID,
+  formatTanggalWaktuID,
+  STATUS_META,
+  STATUS_OPTIONS,
+} from "@/lib/format";
+import type { PekerjaanGambar, PekerjaanStatus } from "@/types/domain";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+
+export default function PekerjaanDetailPage() {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const {
+    db,
+    currentUser,
+    getInstansiName,
+    getPerusahaanName,
+    getUserName,
+    canEditPekerjaan,
+    quickUpdateProgres,
+    deletePekerjaan,
+  } = useAppStore();
+
+  const pekerjaan = db.pekerjaan.find(
+    (p) => p.id === params.id && !p.deletedAt
+  );
+
+  const [lightboxImg, setLightboxImg] = React.useState<PekerjaanGambar | null>(
+    null
+  );
+  const [openQuickUpdate, setOpenQuickUpdate] = React.useState(false);
+  const [openDelete, setOpenDelete] = React.useState(false);
+
+  const [nextBobot, setNextBobot] = React.useState(
+    pekerjaan?.bobotProgres ?? 0
+  );
+  const [nextStatus, setNextStatus] = React.useState<PekerjaanStatus>(
+    pekerjaan?.status ?? "BERJALAN"
+  );
+  const [catatan, setCatatan] = React.useState("");
+
+  React.useEffect(() => {
+    if (pekerjaan) {
+      setNextBobot(pekerjaan.bobotProgres);
+      setNextStatus(pekerjaan.status);
+    }
+  }, [pekerjaan]);
+
+  if (!pekerjaan) {
+    return (
+      <Card className="mx-auto max-w-md my-12">
+        <CardContent className="py-10 text-center space-y-4">
+          <p className="text-base font-semibold">
+            Data pekerjaan tidak ditemukan
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Data mungkin sudah dihapus atau tautan tidak valid.
+          </p>
+          <Button render={<Link href="/pekerjaan" />}>
+            <ArrowLeft className="size-4 mr-1.5" />
+            Kembali ke Daftar
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const isAdmin = currentUser?.role === "admin";
+  const editable = canEditPekerjaan(pekerjaan);
+  const deadline = computeDeadlineInfo(
+    pekerjaan.masaMulai,
+    pekerjaan.masaSelesai,
+    pekerjaan.status,
+    pekerjaan.bobotProgres,
+    db.pengaturan
+  );
+
+  const selisihRab = pekerjaan.nilaiKontrak - pekerjaan.rabNominal;
+  const rasioRab =
+    pekerjaan.rabNominal > 0
+      ? (pekerjaan.nilaiKontrak / pekerjaan.rabNominal) * 100
+      : 0;
+
+  const riwayat = db.riwayat
+    .filter((r) => r.pekerjaanId === pekerjaan.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const handleQuickSave = () => {
+    quickUpdateProgres(pekerjaan.id, nextBobot, nextStatus, catatan);
+    toast.success("Progres pekerjaan diperbarui & dicatat di riwayat.");
+    setCatatan("");
+    setOpenQuickUpdate(false);
+  };
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* Header aksi */}
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="outline"
+          className="h-9 md:h-8 px-2.5 text-xs"
+          render={<Link href="/pekerjaan" />}
+        >
+          <ArrowLeft className="size-4 mr-1" />
+          Daftar
+        </Button>
+
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {editable && (
+            <>
+              <Button
+                variant="outline"
+                className="h-9 md:h-8 px-2.5 text-xs"
+                onClick={() => setOpenQuickUpdate(true)}
+              >
+                <TrendingUp className="size-3.5 mr-1.5" />
+                <span>Update Bobot</span>
+              </Button>
+              <Button
+                className="h-9 md:h-8 px-2.5 text-xs"
+                render={<Link href={`/pekerjaan/${pekerjaan.id}/edit`} />}
+              >
+                <Pencil className="size-3.5 mr-1" />
+                <span>Edit</span>
+              </Button>
+            </>
+          )}
+          {isAdmin && (
+            <Button
+              variant="destructive"
+              size="icon"
+              className="size-9 md:size-8 md:w-auto md:px-2.5 text-xs"
+              title="Hapus"
+              onClick={() => setOpenDelete(true)}
+            >
+              <Trash2 className="size-3.5 md:mr-1" />
+              <span className="hidden md:inline">Hapus</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Alert Peringatan Masa jika Mendesak/Terlambat */}
+      {needsAttention(deadline.level) && (
+        <Alert
+          className={cn(
+            deadline.level === "OVERDUE"
+              ? "border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"
+              : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+          )}
+        >
+          <AlertTriangle className="size-4" />
+          <AlertTitle className="font-semibold">
+            Peringatan Masa Pelaksanaan
+          </AlertTitle>
+          <AlertDescription className="text-xs">
+            {deadline.label}. Batas akhir:{" "}
+            <strong>{formatTanggalID(pekerjaan.masaSelesai)}</strong> dengan
+            bobot progres saat ini{" "}
+            <strong>{formatPersen(pekerjaan.bobotProgres)}</strong>.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Judul & Ringkasan Utama */}
+      <Card>
+        <CardContent className="p-4 sm:p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="font-mono text-xs">
+                  {pekerjaan.nomer}
+                </Badge>
+                <StatusBadge status={pekerjaan.status} />
+                <DeadlineBadge info={deadline} showFull />
+              </div>
+              <h2 className="text-lg font-bold tracking-tight text-foreground sm:text-2xl">
+                {pekerjaan.namaPekerjaan}
+              </h2>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <Building className="size-3.5" />
+                  {getInstansiName(pekerjaan.instansiId)}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <User className="size-3.5" />
+                  Diinput oleh: {getUserName(pekerjaan.createdBy)}
+                </span>
+              </div>
+            </div>
+
+            <div className="w-full md:w-64 rounded-xl border border-border bg-muted/40 p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Bobot Progres</span>
+                <span className="text-lg font-bold text-primary tabular-nums">
+                  {formatPersen(pekerjaan.bobotProgres)}
+                </span>
+              </div>
+              <Progress value={pekerjaan.bobotProgres} className="h-2.5" />
+              <p className="text-[11px] text-muted-foreground">
+                Diperbarui {formatTanggalWaktuID(pekerjaan.updatedAt)}
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Kolom Kiri (2/3): Info Detail + Galeri Foto */}
+        <div className="space-y-6 lg:col-span-2">
+          {/* Rincian 10 Kolom */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">
+                Rincian Pekerjaan
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1 rounded-lg border border-border p-3">
+                <p className="text-[11px] text-muted-foreground">
+                  Perusahaan
+                </p>
+                <p className="text-sm font-semibold">
+                  {getPerusahaanName(pekerjaan.perusahaanId)}
+                </p>
+              </div>
+              <div className="space-y-1 rounded-lg border border-border p-3">
+                <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
+                  <Calendar className="size-3" /> Masa Pelaksanaan
+                </p>
+                <p className="text-sm font-semibold">
+                  {formatTanggalID(pekerjaan.masaMulai)} –{" "}
+                  {formatTanggalID(pekerjaan.masaSelesai)}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Durasi kalender: {deadline.durasiHari} hari
+                </p>
+              </div>
+              <div className="space-y-1 rounded-lg border border-border p-3">
+                <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
+                  <Wallet className="size-3" /> RAB
+                </p>
+                <p className="text-base font-bold tabular-nums">
+                  {formatRupiah(pekerjaan.rabNominal)}
+                </p>
+                {pekerjaan.rabFileName ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toast.info(
+                        `Simulasi unduh lampiran "${pekerjaan.rabFileName}".`
+                      )
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    <FileSpreadsheet className="size-3.5" />
+                    {pekerjaan.rabFileName}
+                  </button>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Tidak ada lampiran dokumen RAB
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1 rounded-lg border border-border p-3">
+                <p className="text-[11px] text-muted-foreground">
+                  Nilai Kontrak
+                </p>
+                <p className="text-base font-bold tabular-nums">
+                  {formatRupiah(pekerjaan.nilaiKontrak)}
+                </p>
+                <p
+                  className={cn(
+                    "text-[11px] font-medium",
+                    selisihRab > 0
+                      ? "text-amber-700 dark:text-amber-400"
+                      : "text-emerald-700 dark:text-emerald-400"
+                  )}
+                >
+                  {selisihRab > 0
+                    ? `Di atas RAB +${formatRupiah(selisihRab)} (${formatPersen(rasioRab)})`
+                    : `Efisiensi ${formatRupiah(Math.abs(selisihRab))} (${formatPersen(rasioRab)} dari RAB)`}
+                </p>
+              </div>
+              <div className="space-y-1 rounded-lg border border-border p-3 sm:col-span-2">
+                <p className="text-[11px] text-muted-foreground">
+                  Keterangan Tambahan
+                </p>
+                <p className="text-sm leading-relaxed text-foreground">
+                  {pekerjaan.keterangan || "Tidak ada keterangan tambahan."}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Galeri Dokumentasi Foto */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">
+                Dokumentasi ({pekerjaan.gambar.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {pekerjaan.gambar.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border py-10 text-muted-foreground">
+                  <ImageIcon className="size-8 opacity-60" />
+                  <p className="text-xs">Belum ada gambar dokumentasi.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {pekerjaan.gambar.map((img) => (
+                    <button
+                      key={img.id}
+                      type="button"
+                      onClick={() => setLightboxImg(img)}
+                      className="group overflow-hidden rounded-xl border border-border bg-card text-left transition-all hover:border-primary/50 hover:shadow-sm"
+                    >
+                      <div className="aspect-[16/10] overflow-hidden bg-muted">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={img.fileUrl}
+                          alt={img.caption || img.fileName}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                      <div className="p-3 space-y-0.5">
+                        <p className="text-xs font-semibold text-foreground line-clamp-1">
+                          {img.caption || img.fileName}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {formatFileSize(img.fileSize)} •{" "}
+                          {formatTanggalID(img.createdAt)}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Kolom Kanan (1/3): Timeline Riwayat Progres */}
+        <Card className="h-fit">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+              <History className="size-4 text-primary" />
+              Riwayat Progres
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {riwayat.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">
+                Belum ada riwayat perubahan tercatat.
+              </p>
+            ) : (
+              <ol className="relative space-y-4 border-l border-border pl-4">
+                {riwayat.map((r) => (
+                  <li key={r.id} className="relative space-y-1">
+                    <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border-2 border-background bg-primary" />
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
+                      <span className="font-semibold text-foreground">
+                        {getUserName(r.changedBy)}
+                      </span>
+                      <span>{formatTanggalWaktuID(r.createdAt)}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <Badge variant="secondary" className="text-[10px]">
+                        {formatPersen(r.bobotLama, 1)} →{" "}
+                        {formatPersen(r.bobotBaru, 1)}
+                      </Badge>
+                      {r.statusLama !== r.statusBaru && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {STATUS_META[r.statusLama].label} →{" "}
+                          {STATUS_META[r.statusBaru].label}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {r.catatan}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Lightbox Dialog */}
+      <Dialog
+        open={Boolean(lightboxImg)}
+        onOpenChange={(open) => !open && setLightboxImg(null)}
+      >
+        <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-3xl p-2 overflow-hidden">
+          <DialogHeader className="px-3 pt-2 pb-1 pr-8">
+            <DialogTitle className="text-sm truncate">
+              {lightboxImg?.caption || lightboxImg?.fileName}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {lightboxImg?.fileName} • Diunggah{" "}
+              {formatTanggalWaktuID(lightboxImg?.createdAt)}
+            </DialogDescription>
+          </DialogHeader>
+          {lightboxImg && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={lightboxImg.fileUrl}
+              alt={lightboxImg.caption || lightboxImg.fileName}
+              className="max-h-[70vh] w-full rounded-lg object-contain bg-muted"
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Update Bobot Cepat */}
+      <Dialog open={openQuickUpdate} onOpenChange={setOpenQuickUpdate}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Update Bobot &amp; Status Cepat</DialogTitle>
+            <DialogDescription>
+              Perubahan akan otomatis tercatat pada timeline Riwayat Progres.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label>Bobot Progres (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={0.5}
+                  className="h-8 w-20 text-right font-semibold"
+                  value={nextBobot}
+                  onChange={(e) => {
+                    const n = Math.min(
+                      100,
+                      Math.max(0, Number(e.target.value) || 0)
+                    );
+                    setNextBobot(n);
+                    if (n === 100) setNextStatus("SELESAI");
+                  }}
+                />
+              </div>
+              <Slider
+                value={[nextBobot]}
+                min={0}
+                max={100}
+                step={0.5}
+                onValueChange={(val) => {
+                  const n = Array.isArray(val) ? val[0] : val;
+                  setNextBobot(n);
+                  if (n === 100) setNextStatus("SELESAI");
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <Select
+                value={nextStatus}
+                onValueChange={(v) =>
+                  setNextStatus((v ?? "BERJALAN") as PekerjaanStatus)
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUS_OPTIONS.map((st) => (
+                    <SelectItem key={st} value={st}>
+                      {STATUS_META[st].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Catatan Progres</Label>
+              <Textarea
+                rows={3}
+                placeholder="Jelaskan progres terbaru atau kendala di lapangan…"
+                value={catatan}
+                onChange={(e) => setCatatan(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setOpenQuickUpdate(false)}
+            >
+              Batal
+            </Button>
+            <Button onClick={handleQuickSave}>Simpan Progres</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* AlertDialog Hapus */}
+      <AlertDialog open={openDelete} onOpenChange={setOpenDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus Data Pekerjaan?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Data <strong>{pekerjaan.nomer}</strong> akan dihapus (soft delete)
+              dan tidak tampil lagi di daftar aktif maupun dashboard.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-rose-600 text-white hover:bg-rose-700"
+              onClick={() => {
+                deletePekerjaan(pekerjaan.id);
+                toast.success(`Data "${pekerjaan.nomer}" dihapus.`);
+                router.push("/pekerjaan");
+              }}
+            >
+              Ya, Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
