@@ -62,6 +62,7 @@ export function Topbar() {
   } = useAppStore();
 
   const [mounted, setMounted] = React.useState(false);
+  const [notifOpen, setNotifOpen] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
 
   const visibleNotifs = React.useMemo(
@@ -92,7 +93,7 @@ export function Topbar() {
 
       <div className="flex items-center gap-1">
         {/* Popover Notifikasi */}
-        <Popover>
+        <Popover open={notifOpen} onOpenChange={setNotifOpen}>
           <PopoverTrigger
             render={
               <Button
@@ -122,6 +123,7 @@ export function Topbar() {
                 <button
                   type="button"
                   onClick={async () => {
+                    setNotifOpen(false);
                     const res = await markAllNotificationsRead();
                     if (res.ok) {
                       toast.success("Semua ditandai dibaca.");
@@ -146,7 +148,10 @@ export function Topbar() {
                     <Link
                       key={n.id}
                       href={`/pekerjaan/${n.pekerjaanId}`}
-                      onClick={() => void markNotificationRead(n.id)}
+                      onClick={() => {
+                        setNotifOpen(false);
+                        void markNotificationRead(n.id);
+                      }}
                       className={cn(
                         "flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-muted",
                         !n.isRead && "bg-accent/35"
@@ -170,6 +175,7 @@ export function Topbar() {
                 variant="ghost"
                 size="sm"
                 className="w-full h-7 text-xs"
+                onClick={() => setNotifOpen(false)}
                 render={<Link href="/notifikasi" />}
               >
                 Lihat Semua
