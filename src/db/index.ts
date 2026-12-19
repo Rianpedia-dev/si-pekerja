@@ -12,19 +12,23 @@ if (!connectionString) {
   throw new Error("DATABASE_URL belum diatur di .env");
 }
 
-// Disable prepared statements for Supabase Transaction Pooler (port 6543)
-// Use small pool + explicit timeouts on serverless environments (Vercel)
+// Disable prepared statements & query pipelining for Supabase Transaction Pooler (port 6543).
+// Supavisor transaction mode can hang permanently on pipelined queries on the same socket.
+// max_pipeline: 0 disables pipelining in postgres.js v3 (it is read at runtime even though omitted in .d.ts).
 const isServerless = process.env.VERCEL === "1";
 
+const pgOptions = {
+  prepare: false,
+  fetch_types: false,
+  max: isServerless ? 2 : 10,
+  max_pipeline: 0,
+  connect_timeout: 10,
+  idle_timeout: 20,
+  max_lifetime: 60 * 30,
+} as postgres.Options<Record<string, never>>;
+
 export const pgClient =
-  globalForDb.pgClient ??
-  postgres(connectionString, {
-    prepare: false,
-    max: isServerless ? 2 : 10,
-    connect_timeout: 10,
-    idle_timeout: 20,
-    max_lifetime: 60 * 30,
-  });
+  globalForDb.pgClient ?? postgres(connectionString, pgOptions);
 
 globalForDb.pgClient = pgClient;
 
