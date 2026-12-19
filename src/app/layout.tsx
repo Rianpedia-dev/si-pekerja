@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Source_Serif_4, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/providers/theme-provider";
-import { AppStoreProvider } from "@/components/providers/app-store";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
@@ -46,10 +45,8 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <TooltipProvider delay={150}>
-            <AppStoreProvider>
-              {children}
-              <Toaster richColors position="top-right" />
-            </AppStoreProvider>
+            {children}
+            <Toaster richColors position="top-right" />
           </TooltipProvider>
         </ThemeProvider>
       </body>

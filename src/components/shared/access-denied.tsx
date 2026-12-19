@@ -2,11 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ShieldAlert, ArrowLeft, RefreshCw } from "lucide-react";
+import { ShieldAlert, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { useAppStore } from "@/components/providers/app-store";
-import { toast } from "sonner";
 
 export function AccessDenied({
   title = "Akses Dibatasi (Khusus Admin)",
@@ -15,8 +13,6 @@ export function AccessDenied({
   title?: string;
   description?: string;
 }) {
-  const { quickSwitchRole } = useAppStore();
-
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-3 sm:p-4">
       <Card className="w-full max-w-md border-rose-200 dark:border-rose-900">
@@ -25,12 +21,14 @@ export function AccessDenied({
             <ShieldAlert className="size-6 sm:size-7" />
           </div>
           <div className="space-y-1.5">
-            <h2 className="text-base sm:text-lg font-semibold text-foreground">{title}</h2>
+            <h2 className="text-base sm:text-lg font-semibold text-foreground">
+              {title}
+            </h2>
             <p className="text-xs sm:text-sm leading-relaxed text-muted-foreground">
               {description}
             </p>
           </div>
-          <div className="flex w-full flex-col gap-2 pt-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-center">
+          <div className="pt-2 w-full sm:w-auto">
             <Button
               variant="outline"
               className="h-10 sm:h-8 w-full sm:w-auto"
@@ -38,16 +36,6 @@ export function AccessDenied({
             >
               <ArrowLeft className="size-4 mr-1.5" />
               Kembali ke Data Pekerjaan
-            </Button>
-            <Button
-              className="h-10 sm:h-8 w-full sm:w-auto"
-              onClick={() => {
-                quickSwitchRole("admin");
-                toast.success("Beralih ke mode Admin (demo).");
-              }}
-            >
-              <RefreshCw className="size-4 mr-1.5" />
-              Uji sebagai Admin
             </Button>
           </div>
         </CardContent>

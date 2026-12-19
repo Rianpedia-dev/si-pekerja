@@ -1,0 +1,420 @@
+import "server-only";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { db } from "@/db";
+import { user as authUser } from "@/db/auth-schema";
+import {
+  instansi,
+  notifikasiMasa,
+  pekerjaan,
+  pekerjaanGambar,
+  pekerjaanRiwayat,
+  pengaturan,
+  perusahaan,
+} from "@/db/schema";
+import { computeDeadlineInfo, isNotifLevel } from "@/lib/deadline";
+import type {
+  DemoDatabase,
+  Instansi,
+  NotifikasiMasa,
+  Pekerjaan,
+  PekerjaanGambar,
+  PekerjaanRiwayat,
+  PengaturanSistem,
+  Perusahaan,
+  UserAccount,
+  UserRole,
+} from "@/types/domain";
+
+export const DEFAULT_PENGATURAN: PengaturanSistem = {
+  thresholdPeringatan: 7,
+  thresholdKritis: 3,
+  highlightBarisKritis: true,
+  kopNamaInstansi: "PEMERINTAH DAERAH — UNIT PENGADAAN & MONITORING",
+  kopSubjudul: "Laporan Rekapitulasi Pencatatan & Bobot Progres Pekerjaan",
+  kopAlamat: "Jl. Merdeka Barat No. 10, Kompleks Perkantoran Terpadu",
+  kopKota: "Jakarta",
+  kopNamaPejabat: "Drs. Budi Santoso, M.Si.",
+  kopJabatanPejabat: "Kepala Bidang Monitoring & Evaluasi",
+  kopNipPejabat: "19780412 200501 1 008",
+  prefixNomorOtomatis: "PKJ-2026-",
+};
+
+export async function getPengaturanSistem(): Promise<PengaturanSistem> {
+  const row = await db
+    .select()
+    .from(pengaturan)
+    .where(eq(pengaturan.key, "sistem"))
+    .limit(1);
+  return row[0]?.value ?? DEFAULT_PENGATURAN;
+}
+
+/**
+ * Menghitung & menyinkronkan notifikasi_masa secara deduplikatif
+ * untuk semua pekerjaan aktif (belum selesai / belum dibatalkan).
+ */
+export async function syncDeadlineNotifications(): Promise<number> {
+  const settings = await getPengaturanSistem();
+  const activeRows = await db
+    .select()
+    .from(pekerjaan)
+    .where(isNull(pekerjaan.deletedAt));
+
+  let createdCount = 0;
+
+  for (const row of activeRows) {
+    const bobot = Number(row.bobotProgres);
+    const info = computeDeadlineInfo(
+      row.masaMulai,
+      row.masaSelesai,
+      row.status,
+      bobot,
+      settings
+    );
+    if (!isNotifLevel(info.level)) continue;
+
+    const pesan =
+      info.level === "OVERDUE"
+        ? `Pekerjaan "${row.namaPekerjaan}" (${row.nomer}) telah melewati masa pelaksanaan selama ${Math.abs(info.sisaHari)} hari dengan bobot ${bobot}%.`
+        : info.level === "H0"
+          ? `Pekerjaan "${row.namaPekerjaan}" (${row.nomer}) jatuh tempo HARI INI dengan bobot progres ${bobot}%.`
+          : info.level === "H3"
+            ? `KRITIS: Pekerjaan "${row.namaPekerjaan}" (${row.nomer}) tersisa ${info.sisaHari} hari lagi (bobot ${bobot}%). Segera tindak lanjuti.`
+            : `Peringatan: Pekerjaan "${row.namaPekerjaan}" (${row.nomer}) mendekati akhir masa pelaksanaan (${info.sisaHari} hari lagi, bobot ${bobot}%).`;
+
+    const inserted = await db
+      .insert(notifikasiMasa)
+      .values({
+        pekerjaanId: row.id,
+        level: info.level,
+        targetDate: row.masaSelesai,
+        pesan,
+      })
+      .onConflictDoNothing()
+      .returning({ id: notifikasiMasa.id });
+
+    if (inserted.length > 0) {
+      createdCount += 1;
+    }
+  }
+
+  return createdCount;
+}
+
+/**
+ * Mengambil seluruh snapshot data terotorisasi sesuai role pengguna
+ * untuk hidrasi cepat komponen App Router.
+ */
+export async function fetchAuthorizedDatabaseSnapshot(
+  currentUser: UserAccount
+): Promise<DemoDatabase> {
+  const isAdmin = currentUser.role === "admin";
+
+  const [
+    settings,
+    instansiRows,
+    perusahaanRows,
+    pekerjaanRows,
+    gambarRows,
+    riwayatRows,
+    notifRows,
+    userRows,
+  ] = await Promise.all([
+    getPengaturanSistem(),
+    db.select().from(instansi).orderBy(asc(instansi.nama)),
+    db.select().from(perusahaan).orderBy(asc(perusahaan.nama)),
+    isAdmin
+      ? db
+          .select()
+          .from(pekerjaan)
+          .where(isNull(pekerjaan.deletedAt))
+          .orderBy(desc(pekerjaan.updatedAt))
+      : db
+          .select()
+          .from(pekerjaan)
+          .where(
+            and(
+              isNull(pekerjaan.deletedAt),
+              eq(pekerjaan.createdBy, currentUser.id)
+            )
+          )
+          .orderBy(desc(pekerjaan.updatedAt)),
+    db
+      .select()
+      .from(pekerjaanGambar)
+      .orderBy(asc(pekerjaanGambar.urutan), asc(pekerjaanGambar.createdAt)),
+    db
+      .select()
+      .from(pekerjaanRiwayat)
+      .orderBy(desc(pekerjaanRiwayat.createdAt)),
+    db
+      .select()
+      .from(notifikasiMasa)
+      .orderBy(asc(notifikasiMasa.isRead), desc(notifikasiMasa.createdAt)),
+    isAdmin
+      ? db
+          .select({
+            id: authUser.id,
+            name: authUser.name,
+            email: authUser.email,
+            role: authUser.role,
+            banned: authUser.banned,
+            createdAt: authUser.createdAt,
+          })
+          .from(authUser)
+          .orderBy(desc(authUser.createdAt))
+      : db
+          .select({
+            id: authUser.id,
+            name: authUser.name,
+            email: authUser.email,
+            role: authUser.role,
+            banned: authUser.banned,
+            createdAt: authUser.createdAt,
+          })
+          .from(authUser),
+  ]);
+
+  const allowedPkjIds = new Set(pekerjaanRows.map((p) => p.id));
+
+  const gambarByPkj = new Map<string, PekerjaanGambar[]>();
+  for (const g of gambarRows) {
+    if (!allowedPkjIds.has(g.pekerjaanId)) continue;
+    const list = gambarByPkj.get(g.pekerjaanId) ?? [];
+    list.push({
+      id: g.id,
+      pekerjaanId: g.pekerjaanId,
+      fileUrl: g.fileUrl,
+      fileName: g.fileName,
+      mimeType: g.mimeType,
+      fileSize: g.fileSize,
+      caption: g.caption,
+      urutan: g.urutan,
+      uploadedBy: g.uploadedBy,
+      createdAt: g.createdAt.toISOString(),
+    });
+    gambarByPkj.set(g.pekerjaanId, list);
+  }
+
+  const mappedPekerjaan: Pekerjaan[] = pekerjaanRows.map((p) => ({
+    id: p.id,
+    nomer: p.nomer,
+    namaPekerjaan: p.namaPekerjaan,
+    instansiId: p.instansiId,
+    perusahaanId: p.perusahaanId,
+    rabNominal: Number(p.rabNominal),
+    rabFileName: p.rabFileName,
+    rabFileUrl: p.rabFileUrl,
+    nilaiKontrak: Number(p.nilaiKontrak),
+    masaMulai: p.masaMulai,
+    masaSelesai: p.masaSelesai,
+    bobotProgres: Number(p.bobotProgres),
+    status: p.status,
+    keterangan: p.keterangan,
+    gambar: gambarByPkj.get(p.id) ?? [],
+    createdBy: p.createdBy,
+    updatedBy: p.updatedBy,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+    deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
+  }));
+
+  const mappedRiwayat: PekerjaanRiwayat[] = riwayatRows
+    .filter((r) => allowedPkjIds.has(r.pekerjaanId))
+    .map((r) => ({
+      id: r.id,
+      pekerjaanId: r.pekerjaanId,
+      bobotLama: Number(r.bobotLama),
+      bobotBaru: Number(r.bobotBaru),
+      statusLama: r.statusLama,
+      statusBaru: r.statusBaru,
+      catatan: r.catatan,
+      changedBy: r.changedBy,
+      createdAt: r.createdAt.toISOString(),
+    }));
+
+  const mappedNotif: NotifikasiMasa[] = notifRows
+    .filter((n) => allowedPkjIds.has(n.pekerjaanId))
+    .map((n) => ({
+      id: n.id,
+      pekerjaanId: n.pekerjaanId,
+      level: n.level,
+      targetDate: n.targetDate,
+      pesan: n.pesan,
+      isRead: n.isRead,
+      readAt: n.readAt ? n.readAt.toISOString() : null,
+      readBy: n.readBy,
+      createdAt: n.createdAt.toISOString(),
+    }));
+
+  const mappedInstansi: Instansi[] = instansiRows.map((i) => ({
+    id: i.id,
+    nama: i.nama,
+    kode: i.kode,
+    createdAt: i.createdAt.toISOString(),
+  }));
+
+  const mappedPerusahaan: Perusahaan[] = perusahaanRows.map((p) => ({
+    id: p.id,
+    nama: p.nama,
+    kontak: p.kontak,
+    alamat: p.alamat,
+    createdAt: p.createdAt.toISOString(),
+  }));
+
+  const mappedUsers: UserAccount[] = userRows.map((u) => ({
+    id: u.id,
+    name: u.name,
+    // Operator hanya butuh nama pemilik/pengubah, jangan ekspos email user lain
+    email: isAdmin || u.id === currentUser.id ? u.email : "",
+    role: (u.role === "admin" ? "admin" : "operator") as UserRole,
+    banned: Boolean(u.banned),
+    createdAt: u.createdAt.toISOString(),
+  }));
+
+  return {
+    users: mappedUsers,
+    instansi: mappedInstansi,
+    perusahaan: mappedPerusahaan,
+    pekerjaan: mappedPekerjaan,
+    riwayat: mappedRiwayat,
+    notifikasi: mappedNotif,
+    pengaturan: settings,
+  };
+}
+
+export async function queryFilteredPekerjaanForExport(params: {
+  userId: string;
+  isAdmin: boolean;
+  search?: string;
+  instansiId?: string;
+  perusahaanId?: string;
+  status?: string;
+  urgensi?: string;
+  year?: string;
+}) {
+  const settings = await getPengaturanSistem();
+  const [rows, instansiRows, perusahaanRows, gambarRows] = await Promise.all([
+    params.isAdmin
+      ? db
+          .select()
+          .from(pekerjaan)
+          .where(isNull(pekerjaan.deletedAt))
+          .orderBy(desc(pekerjaan.updatedAt))
+      : db
+          .select()
+          .from(pekerjaan)
+          .where(
+            and(
+              isNull(pekerjaan.deletedAt),
+              eq(pekerjaan.createdBy, params.userId)
+            )
+          )
+          .orderBy(desc(pekerjaan.updatedAt)),
+    db.select().from(instansi),
+    db.select().from(perusahaan),
+    db.select().from(pekerjaanGambar),
+  ]);
+
+  const instansiMap = new Map(instansiRows.map((i) => [i.id, i.nama]));
+  const perusahaanMap = new Map(perusahaanRows.map((p) => [p.id, p.nama]));
+  const gambarCountMap = new Map<string, number>();
+  for (const g of gambarRows) {
+    gambarCountMap.set(
+      g.pekerjaanId,
+      (gambarCountMap.get(g.pekerjaanId) ?? 0) + 1
+    );
+  }
+
+  const q = params.search?.trim().toLowerCase() ?? "";
+
+  const filtered = rows
+    .map((p) => {
+      const bobot = Number(p.bobotProgres);
+      const deadline = computeDeadlineInfo(
+        p.masaMulai,
+        p.masaSelesai,
+        p.status,
+        bobot,
+        settings
+      );
+      return {
+        id: p.id,
+        nomer: p.nomer,
+        namaPekerjaan: p.namaPekerjaan,
+        instansiId: p.instansiId,
+        instansiNama: instansiMap.get(p.instansiId) ?? "-",
+        perusahaanId: p.perusahaanId,
+        perusahaanNama: perusahaanMap.get(p.perusahaanId) ?? "-",
+        gambarCount: gambarCountMap.get(p.id) ?? 0,
+        rabNominal: Number(p.rabNominal),
+        nilaiKontrak: Number(p.nilaiKontrak),
+        masaMulai: p.masaMulai,
+        masaSelesai: p.masaSelesai,
+        bobotProgres: bobot,
+        status: p.status,
+        deadline,
+      };
+    })
+    .filter((item) => {
+      if (
+        params.year &&
+        params.year !== "ALL" &&
+        !item.masaMulai.startsWith(params.year) &&
+        !item.masaSelesai.startsWith(params.year)
+      ) {
+        return false;
+      }
+      if (
+        params.instansiId &&
+        params.instansiId !== "ALL" &&
+        item.instansiId !== params.instansiId
+      ) {
+        return false;
+      }
+      if (
+        params.perusahaanId &&
+        params.perusahaanId !== "ALL" &&
+        item.perusahaanId !== params.perusahaanId
+      ) {
+        return false;
+      }
+      if (
+        params.status &&
+        params.status !== "ALL" &&
+        item.status !== params.status
+      ) {
+        return false;
+      }
+      if (params.urgensi && params.urgensi !== "ALL") {
+        const lvl = item.deadline.level;
+        if (
+          params.urgensi === "PERHATIAN" &&
+          lvl !== "H7" &&
+          lvl !== "H3" &&
+          lvl !== "H0" &&
+          lvl !== "OVERDUE"
+        ) {
+          return false;
+        }
+        if (params.urgensi === "OVERDUE" && lvl !== "OVERDUE") return false;
+        if (params.urgensi === "KRITIS" && lvl !== "H3" && lvl !== "H0")
+          return false;
+        if (params.urgensi === "H7" && lvl !== "H7") return false;
+        if (params.urgensi === "AMAN" && lvl !== "AMAN") return false;
+      }
+      if (q) {
+        const hay = [
+          item.nomer,
+          item.namaPekerjaan,
+          item.instansiNama,
+          item.perusahaanNama,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+  return { rows: filtered, settings };
+}

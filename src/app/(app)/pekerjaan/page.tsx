@@ -69,7 +69,6 @@ import { DeadlineBadge, StatusBadge } from "@/components/shared/badges";
 import { PdfPreviewDialog } from "@/components/pekerjaan/pdf-preview-dialog";
 import { useAppStore } from "@/components/providers/app-store";
 import { computeDeadlineInfo, needsAttention } from "@/lib/deadline";
-import { exportPekerjaanToExcel } from "@/lib/export-utils";
 import {
   DEADLINE_META,
   formatPersen,
@@ -221,6 +220,16 @@ function PekerjaanListContent() {
     ]
       .filter(Boolean)
       .join(" • ") || "Semua Data";
+
+  const exportQuery = React.useMemo(() => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set("search", search.trim());
+    if (instansiFilter !== "ALL") params.set("instansiId", instansiFilter);
+    if (statusFilter !== "ALL") params.set("status", statusFilter);
+    if (urgensiFilter !== "ALL") params.set("urgensi", urgensiFilter);
+    params.set("filterSummary", filterSummary);
+    return params.toString();
+  }, [search, instansiFilter, statusFilter, urgensiFilter, filterSummary]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -511,19 +520,12 @@ function PekerjaanListContent() {
               <DropdownMenuContent align="end" className="w-40">
                 <DropdownMenuItem
                   onClick={() => {
-                    const filename = exportPekerjaanToExcel({
-                      rows: filtered,
-                      instansiList: db.instansi,
-                      perusahaanList: db.perusahaan,
-                      pengaturan: db.pengaturan,
-                      filterSummary,
-                      printedBy: currentUser?.name ?? "Admin",
-                    });
-                    toast.success(`Mengunduh ${filename}`);
+                    window.location.href = `/api/export/excel?${exportQuery}`;
+                    toast.success("Mengunduh laporan Excel (.xlsx)…");
                   }}
                 >
                   <FileSpreadsheet className="size-4 text-emerald-600" />
-                  <span>Excel (.xls)</span>
+                  <span>Excel (.xlsx)</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setOpenPdf(true)}>
                   <Printer className="size-4 text-destructive" />
@@ -896,9 +898,13 @@ function PekerjaanListContent() {
             <AlertDialogCancel>Batal</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={() => {
+              onClick={async () => {
                 if (!deleteTarget) return;
-                deletePekerjaan(deleteTarget.id);
+                const res = await deletePekerjaan(deleteTarget.id);
+                if (!res.ok) {
+                  toast.error(res.error ?? "Gagal menghapus data.");
+                  return;
+                }
                 toast.success(`Data "${deleteTarget.nomer}" dihapus.`);
                 setDeleteTarget(null);
               }}
@@ -914,6 +920,7 @@ function PekerjaanListContent() {
         onOpenChange={setOpenPdf}
         rows={filtered}
         filterSummary={filterSummary}
+        exportQuery={exportQuery}
       />
     </div>
   );

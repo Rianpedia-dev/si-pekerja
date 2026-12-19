@@ -1,0 +1,60 @@
+import { NextRequest, NextResponse } from "next/server";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
+import { getServerSession } from "@/lib/auth-server";
+
+const UPLOAD_ROOT = path.resolve(
+  /*turbopackIgnore: true*/ process.cwd(),
+  process.env.UPLOAD_DIR || "./storage/uploads"
+);
+
+const MIME_BY_EXT: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".pdf": "application/pdf",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xls": "application/vnd.ms-excel",
+};
+
+export async function GET(
+  _request: NextRequest,
+  context: { params: Promise<{ path: string[] }> }
+) {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { path: segments } = await context.params;
+  if (!segments || segments.length === 0) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  const resolved = path.resolve(/*turbopackIgnore: true*/ UPLOAD_ROOT, ...segments);
+  if (!resolved.startsWith(UPLOAD_ROOT + path.sep)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const fileStat = await stat(resolved);
+    if (!fileStat.isFile()) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const data = await readFile(resolved);
+    const ext = path.extname(resolved).toLowerCase();
+    const contentType = MIME_BY_EXT[ext] ?? "application/octet-stream";
+
+    return new NextResponse(data, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(data.length),
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  } catch {
+    return NextResponse.json({ error: "File not found" }, { status: 404 });
+  }
+}

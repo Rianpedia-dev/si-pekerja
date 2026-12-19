@@ -90,8 +90,8 @@ export default function NotifikasiPage() {
           <Button
             variant="outline"
             className="h-9 md:h-8 px-3 text-xs"
-            onClick={() => {
-              const added = runDeadlineCheck();
+            onClick={async () => {
+              const added = await runDeadlineCheck();
               toast.success(
                 added > 0
                   ? `Pengecekan selesai: ${added} notifikasi baru dibuat.`
@@ -105,8 +105,8 @@ export default function NotifikasiPage() {
           {unreadNotifCount > 0 && (
             <Button
               className="h-9 md:h-8 px-3 text-xs"
-              onClick={() => {
-                markAllNotificationsRead();
+              onClick={async () => {
+                await markAllNotificationsRead();
                 toast.success("Semua notifikasi ditandai sudah dibaca.");
               }}
             >
@@ -237,8 +237,8 @@ export default function NotifikasiPage() {
                       <Button
                         variant="outline"
                         className="h-9 md:h-8 px-3 text-xs"
-                        onClick={() => {
-                          markNotificationRead(notif.id);
+                        onClick={async () => {
+                          await markNotificationRead(notif.id);
                           toast.success("Notifikasi ditandai sudah dibaca.");
                         }}
                       >

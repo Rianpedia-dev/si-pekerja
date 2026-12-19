@@ -51,7 +51,14 @@ import type { UserAccount, UserRole } from "@/types/domain";
 import { toast } from "sonner";
 
 export default function AdminUsersPage() {
-  const { db, currentUser, addUser, updateUser, toggleBanUser } = useAppStore();
+  const {
+    db,
+    currentUser,
+    addUser,
+    updateUser,
+    toggleBanUser,
+    resetUserPassword,
+  } = useAppStore();
 
   const [openCreate, setOpenCreate] = React.useState(false);
   const [newName, setNewName] = React.useState("");
@@ -63,21 +70,35 @@ export default function AdminUsersPage() {
   const [editName, setEditName] = React.useState("");
   const [editRole, setEditRole] = React.useState<UserRole>("operator");
 
+  const [resetTarget, setResetTarget] = React.useState<UserAccount | null>(
+    null
+  );
+  const [resetPass, setResetPass] = React.useState("");
+
   if (currentUser?.role !== "admin") {
     return <AccessDenied />;
   }
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     if (newName.trim().length < 2 || !newEmail.includes("@")) {
       toast.error("Masukkan nama dan email yang valid.");
       return;
     }
-    const res = addUser({ name: newName, email: newEmail, role: newRole });
+    if (newPassword.length < 8) {
+      toast.error("Password awal minimal 8 karakter.");
+      return;
+    }
+    const res = await addUser({
+      name: newName,
+      email: newEmail,
+      password: newPassword,
+      role: newRole,
+    });
     if (!res.ok) {
       toast.error(res.error ?? "Gagal menambah user.");
       return;
     }
-    toast.success(`Akun "${newName}" (${newRole}) berhasil dibuat (simulasi).`);
+    toast.success(`Akun "${newName}" (${newRole}) berhasil dibuat.`);
     setNewName("");
     setNewEmail("");
     setNewRole("operator");
@@ -85,15 +106,38 @@ export default function AdminUsersPage() {
     setOpenCreate(false);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editUser) return;
     if (editName.trim().length < 2) {
       toast.error("Nama tidak boleh kosong.");
       return;
     }
-    updateUser(editUser.id, { name: editName, role: editRole });
+    const res = await updateUser(editUser.id, {
+      name: editName,
+      role: editRole,
+    });
+    if (!res.ok) {
+      toast.error(res.error ?? "Gagal memperbarui pengguna.");
+      return;
+    }
     toast.success("Data pengguna berhasil diperbarui.");
     setEditUser(null);
+  };
+
+  const handleResetPassword = async () => {
+    if (!resetTarget) return;
+    if (resetPass.length < 8) {
+      toast.error("Password baru minimal 8 karakter.");
+      return;
+    }
+    const res = await resetUserPassword(resetTarget.id, resetPass);
+    if (!res.ok) {
+      toast.error(res.error ?? "Gagal mereset password.");
+      return;
+    }
+    toast.success(`Password "${resetTarget.name}" berhasil diubah.`);
+    setResetPass("");
+    setResetTarget(null);
   };
 
   const totalAdmin = db.users.filter((u) => u.role === "admin").length;
@@ -192,11 +236,10 @@ export default function AdminUsersPage() {
                     size="icon"
                     className="size-9"
                     title="Reset Password"
-                    onClick={() =>
-                      toast.info(
-                        `Simulasi: Tautan reset password dikirim ke ${u.email}.`
-                      )
-                    }
+                    onClick={() => {
+                      setResetTarget(u);
+                      setResetPass("");
+                    }}
                   >
                     <KeyRound className="size-4" />
                   </Button>
@@ -210,8 +253,12 @@ export default function AdminUsersPage() {
                           ? "size-9 text-emerald-600 hover:text-emerald-700"
                           : "size-9 text-rose-600 hover:text-rose-700"
                       }
-                      onClick={() => {
-                        toggleBanUser(u.id);
+                      onClick={async () => {
+                        const res = await toggleBanUser(u.id);
+                        if (!res.ok) {
+                          toast.error(res.error ?? "Gagal mengubah status.");
+                          return;
+                        }
                         toast.success(
                           u.banned
                             ? `Akun ${u.name} diaktifkan kembali.`
@@ -319,11 +366,10 @@ export default function AdminUsersPage() {
                           variant="ghost"
                           size="icon-sm"
                           title="Reset Password"
-                          onClick={() =>
-                            toast.info(
-                              `Simulasi: Tautan reset password dikirim ke ${u.email}.`
-                            )
-                          }
+                          onClick={() => {
+                            setResetTarget(u);
+                            setResetPass("");
+                          }}
                         >
                           <KeyRound className="size-3.5" />
                         </Button>
@@ -337,8 +383,12 @@ export default function AdminUsersPage() {
                                 ? "text-emerald-600 hover:text-emerald-700"
                                 : "text-rose-600 hover:text-rose-700"
                             }
-                            onClick={() => {
-                              toggleBanUser(u.id);
+                            onClick={async () => {
+                              const res = await toggleBanUser(u.id);
+                              if (!res.ok) {
+                                toast.error(res.error ?? "Gagal mengubah status.");
+                                return;
+                              }
                               toast.success(
                                 u.banned
                                   ? `Akun ${u.name} diaktifkan kembali.`
@@ -419,7 +469,7 @@ export default function AdminUsersPage() {
             <Button variant="outline" onClick={() => setOpenCreate(false)}>
               Batal
             </Button>
-            <Button onClick={handleCreate}>Buat Akun</Button>
+            <Button onClick={() => void handleCreate()}>Buat Akun</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -462,7 +512,40 @@ export default function AdminUsersPage() {
             <Button variant="outline" onClick={() => setEditUser(null)}>
               Batal
             </Button>
-            <Button onClick={handleSaveEdit}>Simpan</Button>
+            <Button onClick={() => void handleSaveEdit()}>Simpan</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Reset Password */}
+      <Dialog
+        open={Boolean(resetTarget)}
+        onOpenChange={(open) => !open && setResetTarget(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reset Kata Sandi</DialogTitle>
+            <DialogDescription>
+              Atur kata sandi baru untuk <strong>{resetTarget?.name}</strong> (
+              {resetTarget?.email}).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label>Kata Sandi Baru</Label>
+            <Input
+              type="password"
+              placeholder="Minimal 8 karakter"
+              value={resetPass}
+              onChange={(e) => setResetPass(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetTarget(null)}>
+              Batal
+            </Button>
+            <Button onClick={() => void handleResetPassword()}>
+              Simpan Kata Sandi
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

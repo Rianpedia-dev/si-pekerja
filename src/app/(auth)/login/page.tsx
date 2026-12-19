@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Eye, EyeOff } from "lucide-react";
+import { Building2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -13,40 +13,56 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAppStore } from "@/components/providers/app-store";
+import { authClient } from "@/lib/auth-client";
 import { toast } from "sonner";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAppStore();
 
-  const [email, setEmail] = React.useState("admin@sipekerja.go.id");
-  const [password, setPassword] = React.useState("demo12345");
+  const [email, setEmail] = React.useState("");
+  const [password, setPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const performSignIn = async (targetEmail: string, targetPassword: string) => {
     setError(null);
-    const res = login(email, password);
-    if (!res.ok) {
-      setError(res.error ?? "Gagal masuk.");
-      return;
+    setLoading(true);
+    try {
+      const res = await authClient.signIn.email({
+        email: targetEmail.trim().toLowerCase(),
+        password: targetPassword,
+      });
+
+      if (res.error) {
+        setError(res.error.message || "Email atau kata sandi salah.");
+        return;
+      }
+
+      toast.success("Berhasil masuk.");
+      const role = (res.data?.user as { role?: string } | undefined)?.role;
+      router.push(role === "admin" ? "/dashboard" : "/pekerjaan");
+      router.refresh();
+    } catch {
+      setError("Terjadi kesalahan saat menghubungi server autentikasi.");
+    } finally {
+      setLoading(false);
     }
-    toast.success("Berhasil masuk.");
-    router.push(email.includes("operator") ? "/pekerjaan" : "/dashboard");
   };
 
-  const quickLogin = (targetEmail: string, redirectTo: string) => {
-    setEmail(targetEmail);
-    setPassword("demo12345");
-    setError(null);
-    const res = login(targetEmail, "demo12345");
-    if (res.ok) {
-      router.push(redirectTo);
-    } else {
-      setError(res.error ?? "Gagal masuk.");
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || !password) {
+      setError("Email dan kata sandi wajib diisi.");
+      return;
     }
+    await performSignIn(email, password);
+  };
+
+  const quickLogin = async (targetEmail: string) => {
+    setEmail(targetEmail);
+    setPassword("Password123!");
+    await performSignIn(targetEmail, "Password123!");
   };
 
   return (
@@ -79,10 +95,11 @@ export default function LoginPage() {
                   id="email"
                   type="email"
                   autoComplete="email"
-                  placeholder="nama@instansi.go.id"
+                  placeholder="nama@sipekerja.go.id"
                   className="h-10 text-base sm:h-9 sm:text-sm"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  disabled={loading}
                 />
               </div>
 
@@ -98,6 +115,7 @@ export default function LoginPage() {
                     className="h-10 pr-9 text-base sm:h-9 sm:text-sm"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    disabled={loading}
                   />
                   <button
                     type="button"
@@ -120,23 +138,27 @@ export default function LoginPage() {
                 </p>
               )}
 
-              <Button type="submit" className="h-10 w-full sm:h-9">
+              <Button
+                type="submit"
+                className="h-10 w-full sm:h-9"
+                disabled={loading}
+              >
+                {loading && <Loader2 className="size-4 mr-1.5 animate-spin" />}
                 Masuk
               </Button>
             </form>
 
             <div className="border-t border-border pt-3 space-y-2">
               <p className="text-center text-[11px] text-muted-foreground">
-                Masuk cepat (demo)
+                Akun uji awal (seeded)
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   className="h-9 sm:h-8 text-xs"
-                  onClick={() =>
-                    quickLogin("admin@sipekerja.go.id", "/dashboard")
-                  }
+                  disabled={loading}
+                  onClick={() => void quickLogin("admin@sipekerja.go.id")}
                 >
                   Admin
                 </Button>
@@ -144,9 +166,8 @@ export default function LoginPage() {
                   type="button"
                   variant="outline"
                   className="h-9 sm:h-8 text-xs"
-                  onClick={() =>
-                    quickLogin("operator@sipekerja.go.id", "/pekerjaan")
-                  }
+                  disabled={loading}
+                  onClick={() => void quickLogin("operator@sipekerja.go.id")}
                 >
                   Operator
                 </Button>

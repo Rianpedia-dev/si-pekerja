@@ -1,0 +1,333 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { and, eq, isNull, ne } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  pekerjaan,
+  pekerjaanGambar,
+  pekerjaanRiwayat,
+} from "@/db/schema";
+import { auth } from "@/lib/auth";
+import { requireServerSession } from "@/lib/auth-server";
+import {
+  getPengaturanSistem,
+  syncDeadlineNotifications,
+} from "@/lib/db-queries";
+import {
+  pekerjaanInputSchema,
+  quickProgresSchema,
+} from "@/lib/validators/pekerjaan";
+import type { PekerjaanInput, PekerjaanStatus } from "@/types/domain";
+
+export async function generateNextNomorAction(): Promise<string> {
+  await requireServerSession();
+  const settings = await getPengaturanSistem();
+  const prefix = settings.prefixNomorOtomatis || "PKJ-2026-";
+  const rows = await db
+    .select({ nomer: pekerjaan.nomer })
+    .from(pekerjaan)
+    .where(isNull(pekerjaan.deletedAt));
+
+  let maxNum = 0;
+  for (const r of rows) {
+    if (r.nomer.startsWith(prefix)) {
+      const n = parseInt(r.nomer.slice(prefix.length), 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `${prefix}${String(maxNum + 1).padStart(3, "0")}`;
+}
+
+export async function createPekerjaanAction(rawInput: PekerjaanInput) {
+  const { user } = await requireServerSession();
+  const perm = await auth.api.userHasPermission({
+    body: {
+      userId: user.id,
+      permissions: { pekerjaan: ["create"] },
+    },
+  });
+  if (!perm.success) {
+    return { ok: false as const, error: "Tidak memiliki izin menambah data." };
+  }
+
+  const parsed = pekerjaanInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data tidak valid.",
+    };
+  }
+  const input = parsed.data;
+
+  const existingNomer = await db
+    .select({ id: pekerjaan.id })
+    .from(pekerjaan)
+    .where(and(eq(pekerjaan.nomer, input.nomer), isNull(pekerjaan.deletedAt)))
+    .limit(1);
+
+  if (existingNomer[0]) {
+    return {
+      ok: false as const,
+      error: "Nomer pekerjaan sudah digunakan oleh data lain.",
+    };
+  }
+
+  const [created] = await db
+    .insert(pekerjaan)
+    .values({
+      nomer: input.nomer,
+      namaPekerjaan: input.namaPekerjaan,
+      instansiId: input.instansiId,
+      perusahaanId: input.perusahaanId,
+      rabNominal: input.rabNominal.toFixed(2),
+      rabFileName: input.rabFileName ?? null,
+      rabFileUrl: input.rabFileUrl ?? null,
+      nilaiKontrak: input.nilaiKontrak.toFixed(2),
+      masaMulai: input.masaMulai,
+      masaSelesai: input.masaSelesai,
+      bobotProgres: input.bobotProgres.toFixed(2),
+      status: input.status,
+      keterangan: input.keterangan ?? "",
+      createdBy: user.id,
+      updatedBy: user.id,
+    })
+    .returning();
+
+  if (input.gambar.length > 0) {
+    await db.insert(pekerjaanGambar).values(
+      input.gambar.map((g, i) => ({
+        pekerjaanId: created.id,
+        fileUrl: g.fileUrl,
+        fileName: g.fileName,
+        mimeType: g.mimeType,
+        fileSize: g.fileSize,
+        caption: g.caption ?? "",
+        urutan: i + 1,
+        uploadedBy: user.id,
+      }))
+    );
+  }
+
+  await db.insert(pekerjaanRiwayat).values({
+    pekerjaanId: created.id,
+    bobotLama: "0.00",
+    bobotBaru: input.bobotProgres.toFixed(2),
+    statusLama: "DRAFT",
+    statusBaru: input.status,
+    catatan: input.catatanPerubahan?.trim() || "Pencatatan pekerjaan awal.",
+    changedBy: user.id,
+  });
+
+  await syncDeadlineNotifications();
+  revalidatePath("/dashboard");
+  revalidatePath("/pekerjaan");
+  revalidatePath("/notifikasi");
+
+  return { ok: true as const, id: created.id };
+}
+
+export async function updatePekerjaanAction(
+  id: string,
+  rawInput: PekerjaanInput
+) {
+  const { user } = await requireServerSession();
+  const [existing] = await db
+    .select()
+    .from(pekerjaan)
+    .where(and(eq(pekerjaan.id, id), isNull(pekerjaan.deletedAt)))
+    .limit(1);
+
+  if (!existing) {
+    return { ok: false as const, error: "Data pekerjaan tidak ditemukan." };
+  }
+
+  const isAdmin = user.role === "admin";
+  if (!isAdmin && existing.createdBy !== user.id) {
+    return {
+      ok: false as const,
+      error: "Anda hanya dapat mengubah pekerjaan yang Anda input sendiri.",
+    };
+  }
+
+  const parsed = pekerjaanInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data tidak valid.",
+    };
+  }
+  const input = parsed.data;
+
+  const dup = await db
+    .select({ id: pekerjaan.id })
+    .from(pekerjaan)
+    .where(
+      and(
+        eq(pekerjaan.nomer, input.nomer),
+        ne(pekerjaan.id, id),
+        isNull(pekerjaan.deletedAt)
+      )
+    )
+    .limit(1);
+
+  if (dup[0]) {
+    return {
+      ok: false as const,
+      error: "Nomer pekerjaan sudah digunakan oleh data lain.",
+    };
+  }
+
+  await db
+    .update(pekerjaan)
+    .set({
+      nomer: input.nomer,
+      namaPekerjaan: input.namaPekerjaan,
+      instansiId: input.instansiId,
+      perusahaanId: input.perusahaanId,
+      rabNominal: input.rabNominal.toFixed(2),
+      rabFileName: input.rabFileName ?? null,
+      rabFileUrl: input.rabFileUrl ?? null,
+      nilaiKontrak: input.nilaiKontrak.toFixed(2),
+      masaMulai: input.masaMulai,
+      masaSelesai: input.masaSelesai,
+      bobotProgres: input.bobotProgres.toFixed(2),
+      status: input.status,
+      keterangan: input.keterangan ?? "",
+      updatedBy: user.id,
+      updatedAt: new Date(),
+    })
+    .where(eq(pekerjaan.id, id));
+
+  // Sinkronkan galeri gambar
+  await db.delete(pekerjaanGambar).where(eq(pekerjaanGambar.pekerjaanId, id));
+  if (input.gambar.length > 0) {
+    await db.insert(pekerjaanGambar).values(
+      input.gambar.map((g, i) => ({
+        pekerjaanId: id,
+        fileUrl: g.fileUrl,
+        fileName: g.fileName,
+        mimeType: g.mimeType,
+        fileSize: g.fileSize,
+        caption: g.caption ?? "",
+        urutan: i + 1,
+        uploadedBy: user.id,
+      }))
+    );
+  }
+
+  const oldBobot = Number(existing.bobotProgres);
+  const changed =
+    oldBobot !== input.bobotProgres ||
+    existing.status !== input.status ||
+    Boolean(input.catatanPerubahan?.trim());
+
+  if (changed) {
+    await db.insert(pekerjaanRiwayat).values({
+      pekerjaanId: id,
+      bobotLama: oldBobot.toFixed(2),
+      bobotBaru: input.bobotProgres.toFixed(2),
+      statusLama: existing.status,
+      statusBaru: input.status,
+      catatan: input.catatanPerubahan?.trim() || "Pembaruan data pekerjaan.",
+      changedBy: user.id,
+    });
+  }
+
+  await syncDeadlineNotifications();
+  revalidatePath("/dashboard");
+  revalidatePath("/pekerjaan");
+  revalidatePath(`/pekerjaan/${id}`);
+  revalidatePath("/notifikasi");
+
+  return { ok: true as const, id };
+}
+
+export async function quickUpdateProgresAction(params: {
+  id: string;
+  bobotBaru: number;
+  statusBaru: PekerjaanStatus;
+  catatan: string;
+}) {
+  const { user } = await requireServerSession();
+  const parsed = quickProgresSchema.safeParse({
+    pekerjaanId: params.id,
+    bobotBaru: params.bobotBaru,
+    statusBaru: params.statusBaru,
+    catatan: params.catatan,
+  });
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Input progres tidak valid.",
+    };
+  }
+
+  const [existing] = await db
+    .select()
+    .from(pekerjaan)
+    .where(and(eq(pekerjaan.id, params.id), isNull(pekerjaan.deletedAt)))
+    .limit(1);
+
+  if (!existing) {
+    return { ok: false as const, error: "Pekerjaan tidak ditemukan." };
+  }
+
+  if (user.role !== "admin" && existing.createdBy !== user.id) {
+    return { ok: false as const, error: "Tidak memiliki izin mengubah data ini." };
+  }
+
+  await db
+    .update(pekerjaan)
+    .set({
+      bobotProgres: parsed.data.bobotBaru.toFixed(2),
+      status: parsed.data.statusBaru,
+      updatedBy: user.id,
+      updatedAt: new Date(),
+    })
+    .where(eq(pekerjaan.id, params.id));
+
+  await db.insert(pekerjaanRiwayat).values({
+    pekerjaanId: params.id,
+    bobotLama: Number(existing.bobotProgres).toFixed(2),
+    bobotBaru: parsed.data.bobotBaru.toFixed(2),
+    statusLama: existing.status,
+    statusBaru: parsed.data.statusBaru,
+    catatan: parsed.data.catatan.trim() || "Pembaruan cepat bobot progres.",
+    changedBy: user.id,
+  });
+
+  await syncDeadlineNotifications();
+  revalidatePath("/dashboard");
+  revalidatePath("/pekerjaan");
+  revalidatePath(`/pekerjaan/${params.id}`);
+  revalidatePath("/notifikasi");
+
+  return { ok: true as const };
+}
+
+export async function deletePekerjaanAction(id: string) {
+  const { user } = await requireServerSession();
+  const perm = await auth.api.userHasPermission({
+    body: {
+      userId: user.id,
+      permissions: { pekerjaan: ["delete"] },
+    },
+  });
+  if (!perm.success || user.role !== "admin") {
+    return {
+      ok: false as const,
+      error: "Hanya Admin yang dapat menghapus data pekerjaan.",
+    };
+  }
+
+  await db
+    .update(pekerjaan)
+    .set({ deletedAt: new Date(), updatedBy: user.id })
+    .where(eq(pekerjaan.id, id));
+
+  revalidatePath("/dashboard");
+  revalidatePath("/pekerjaan");
+  revalidatePath("/notifikasi");
+  return { ok: true as const };
+}

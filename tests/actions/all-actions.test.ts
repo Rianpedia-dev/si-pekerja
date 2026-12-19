@@ -1,0 +1,480 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  mockRevalidatePath,
+  mockHeaders,
+  mockRequireServerSession,
+  mockRequireAdminSession,
+  mockUserHasPermission,
+  mockCreateUser,
+  mockBanUser,
+  mockUnbanUser,
+  mockSetUserPassword,
+  mockSyncDeadlineNotifications,
+  mockGetPengaturanSistem,
+  mockSelectQueue,
+  mockInsertCalls,
+  mockUpdateCalls,
+  mockDeleteCalls,
+  mockInsertReturningQueue,
+} = vi.hoisted(() => ({
+  mockRevalidatePath: vi.fn(),
+  mockHeaders: vi.fn(async () => new Headers()),
+  mockRequireServerSession: vi.fn(),
+  mockRequireAdminSession: vi.fn(),
+  mockUserHasPermission: vi.fn(),
+  mockCreateUser: vi.fn(),
+  mockBanUser: vi.fn(),
+  mockUnbanUser: vi.fn(),
+  mockSetUserPassword: vi.fn(),
+  mockSyncDeadlineNotifications: vi.fn(async () => 1),
+  mockGetPengaturanSistem: vi.fn(async () => ({
+    thresholdPeringatan: 7,
+    thresholdKritis: 3,
+    highlightBarisKritis: true,
+    kopNamaInstansi: "PEMDA",
+    kopSubjudul: "Laporan",
+    kopAlamat: "Jl. Merdeka",
+    kopKota: "Jakarta",
+    kopNamaPejabat: "Budi",
+    kopJabatanPejabat: "Kepala",
+    kopNipPejabat: "123",
+    prefixNomorOtomatis: "PKJ-2026-",
+  })),
+  mockSelectQueue: [] as unknown[][],
+  mockInsertCalls: [] as { table: unknown; values: unknown }[],
+  mockUpdateCalls: [] as { table: unknown; values: unknown }[],
+  mockDeleteCalls: [] as { table: unknown }[],
+  mockInsertReturningQueue: [] as unknown[][],
+}));
+
+vi.mock("next/cache", () => ({
+  revalidatePath: mockRevalidatePath,
+}));
+
+vi.mock("next/headers", () => ({
+  headers: mockHeaders,
+}));
+
+vi.mock("@/lib/auth-server", () => ({
+  requireServerSession: mockRequireServerSession,
+  requireAdminSession: mockRequireAdminSession,
+}));
+
+vi.mock("@/lib/auth", () => ({
+  auth: {
+    api: {
+      userHasPermission: mockUserHasPermission,
+      createUser: mockCreateUser,
+      banUser: mockBanUser,
+      unbanUser: mockUnbanUser,
+      setUserPassword: mockSetUserPassword,
+    },
+  },
+}));
+
+vi.mock("@/lib/db-queries", () => ({
+  getPengaturanSistem: mockGetPengaturanSistem,
+  syncDeadlineNotifications: mockSyncDeadlineNotifications,
+}));
+
+function makeSelectChain(result: unknown[]) {
+  const chain: Record<string, unknown> = {
+    from: () => chain,
+    innerJoin: () => chain,
+    where: () => chain,
+    orderBy: () => chain,
+    limit: () => Promise.resolve(result),
+    then: (resolve: (v: unknown[]) => unknown) => Promise.resolve(result).then(resolve),
+  };
+  return chain;
+}
+
+vi.mock("@/db", () => ({
+  db: {
+    select: () => {
+      const next = mockSelectQueue.shift() ?? [];
+      return makeSelectChain(next);
+    },
+    insert: (table: unknown) => ({
+      values: (values: unknown) => {
+        mockInsertCalls.push({ table, values });
+        const returningData = mockInsertReturningQueue.shift() ?? [];
+        const obj = {
+          returning: async () => returningData,
+          onConflictDoUpdate: async () => returningData,
+          onConflictDoNothing: () => obj,
+          then: (resolve: (v: unknown) => unknown) => Promise.resolve(returningData).then(resolve),
+        };
+        return obj;
+      },
+    }),
+    update: (table: unknown) => ({
+      set: (values: unknown) => ({
+        where: async () => {
+          mockUpdateCalls.push({ table, values });
+          return [];
+        },
+      }),
+    }),
+    delete: (table: unknown) => ({
+      where: async () => {
+        mockDeleteCalls.push({ table });
+        return [];
+      },
+    }),
+  },
+}));
+
+import {
+  createPekerjaanAction,
+  deletePekerjaanAction,
+  generateNextNomorAction,
+  quickUpdateProgresAction,
+  updatePekerjaanAction,
+} from "@/actions/pekerjaan.actions";
+import {
+  createInstansiAction,
+  createPerusahaanAction,
+  deleteInstansiAction,
+  deletePerusahaanAction,
+} from "@/actions/master.actions";
+import {
+  markAllNotificationsReadAction,
+  markNotificationReadAction,
+  runDeadlineCheckAction,
+} from "@/actions/notifikasi.actions";
+import { updatePengaturanAction } from "@/actions/pengaturan.actions";
+import {
+  createUserAccountAction,
+  resetUserPasswordAction,
+  toggleBanUserAccountAction,
+  updateUserAccountAction,
+} from "@/actions/users.actions";
+
+const adminSession = {
+  sessionId: "sess-1",
+  user: {
+    id: "usr-admin-1",
+    name: "Budi",
+    email: "admin@sipekerja.go.id",
+    role: "admin" as const,
+    banned: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+};
+
+const operatorSession = {
+  sessionId: "sess-2",
+  user: {
+    id: "usr-op-1",
+    name: "Rina",
+    email: "operator@sipekerja.go.id",
+    role: "operator" as const,
+    banned: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+};
+
+const validUuid1 = "019535d9-3df7-79fb-b466-fa907fa17f9e";
+const validUuid2 = "019535d9-3df7-79fb-b466-fa907fa17f9f";
+
+describe("Server Actions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSelectQueue.length = 0;
+    mockInsertCalls.length = 0;
+    mockUpdateCalls.length = 0;
+    mockDeleteCalls.length = 0;
+    mockInsertReturningQueue.length = 0;
+    mockRequireServerSession.mockResolvedValue(adminSession);
+    mockRequireAdminSession.mockResolvedValue(adminSession);
+    mockUserHasPermission.mockResolvedValue({ success: true });
+  });
+
+  describe("pekerjaan.actions", () => {
+    it("generates next sequential nomer with prefix", async () => {
+      mockSelectQueue.push([
+        { nomer: "PKJ-2026-004" },
+        { nomer: "PKJ-2026-014" },
+        { nomer: "OTHER-99" },
+      ]);
+      const next = await generateNextNomorAction();
+      expect(next).toBe("PKJ-2026-015");
+    });
+
+    it("rejects duplicate nomer when creating pekerjaan", async () => {
+      mockSelectQueue.push([{ id: "existing-id" }]);
+      const res = await createPekerjaanAction({
+        nomer: "PKJ-2026-001",
+        namaPekerjaan: "Pekerjaan Uji",
+        instansiId: validUuid1,
+        perusahaanId: validUuid2,
+        rabNominal: 100000,
+        nilaiKontrak: 95000,
+        masaMulai: "2026-01-01",
+        masaSelesai: "2026-02-01",
+        bobotProgres: 20,
+        status: "BERJALAN",
+        keterangan: "",
+        gambar: [],
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toContain("sudah digunakan");
+    });
+
+    it("creates pekerjaan, images, history log, and syncs deadline notifications", async () => {
+      mockSelectQueue.push([]); // no duplicate nomer
+      mockInsertReturningQueue.push([{ id: "pkj-new-1" }]); // insert pekerjaan returning
+      mockInsertReturningQueue.push([]); // insert gambar
+      mockInsertReturningQueue.push([]); // insert riwayat
+
+      const res = await createPekerjaanAction({
+        nomer: "PKJ-2026-099",
+        namaPekerjaan: "Pembangunan Gedung Arsip",
+        instansiId: validUuid1,
+        perusahaanId: validUuid2,
+        rabNominal: 500_000_000,
+        nilaiKontrak: 490_000_000,
+        masaMulai: "2026-01-01",
+        masaSelesai: "2026-03-01",
+        bobotProgres: 15,
+        status: "BERJALAN",
+        keterangan: "Awal",
+        gambar: [
+          {
+            id: "g-1",
+            fileUrl: "/api/files/images/a.jpg",
+            fileName: "a.jpg",
+            mimeType: "image/jpeg",
+            fileSize: 2048,
+            caption: "Foto 1",
+            urutan: 1,
+            uploadedBy: "usr-admin-1",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      });
+
+      expect(res).toEqual({ ok: true, id: "pkj-new-1" });
+      expect(mockInsertCalls).toHaveLength(3); // pekerjaan + gambar + riwayat
+      expect(mockSyncDeadlineNotifications).toHaveBeenCalledTimes(1);
+    });
+
+    it("blocks operator from updating pekerjaan owned by another user", async () => {
+      mockRequireServerSession.mockResolvedValue(operatorSession);
+      mockSelectQueue.push([
+        { id: validUuid1, createdBy: "usr-other", bobotProgres: "10.00", status: "BERJALAN" },
+      ]);
+
+      const res = await updatePekerjaanAction(validUuid1, {
+        nomer: "PKJ-2026-001",
+        namaPekerjaan: "Edit Uji",
+        instansiId: validUuid1,
+        perusahaanId: validUuid2,
+        rabNominal: 1000,
+        nilaiKontrak: 1000,
+        masaMulai: "2026-01-01",
+        masaSelesai: "2026-02-01",
+        bobotProgres: 50,
+        status: "BERJALAN",
+        keterangan: "",
+        gambar: [],
+      });
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toContain("Anda input sendiri");
+    });
+
+    it("updates quick progress and appends riwayat", async () => {
+      mockSelectQueue.push([
+        {
+          id: validUuid1,
+          createdBy: "usr-admin-1",
+          bobotProgres: "40.00",
+          status: "BERJALAN",
+        },
+      ]);
+      mockInsertReturningQueue.push([]);
+
+      const res = await quickUpdateProgresAction({
+        id: validUuid1,
+        bobotBaru: 100,
+        statusBaru: "SELESAI",
+        catatan: "Selesai semua",
+      });
+
+      expect(res.ok).toBe(true);
+      expect(mockUpdateCalls).toHaveLength(1);
+      expect(mockInsertCalls).toHaveLength(1);
+      expect(mockSyncDeadlineNotifications).toHaveBeenCalled();
+    });
+
+    it("restricts soft delete to admin role only", async () => {
+      mockRequireServerSession.mockResolvedValue(operatorSession);
+      mockUserHasPermission.mockResolvedValue({ success: false });
+
+      const denied = await deletePekerjaanAction(validUuid1);
+      expect(denied.ok).toBe(false);
+
+      mockRequireServerSession.mockResolvedValue(adminSession);
+      mockUserHasPermission.mockResolvedValue({ success: true });
+      const allowed = await deletePekerjaanAction(validUuid1);
+      expect(allowed.ok).toBe(true);
+      expect(mockUpdateCalls).toHaveLength(1);
+    });
+  });
+
+  describe("master.actions", () => {
+    it("creates instansi and prevents deleting when still referenced", async () => {
+      mockSelectQueue.push([]); // not duplicate
+      mockInsertReturningQueue.push([
+        { id: validUuid1, nama: "Dinas Perhubungan", kode: "DISHUB", createdAt: new Date("2026-01-01") },
+      ]);
+      const created = await createInstansiAction("Dinas Perhubungan", "dishub");
+      expect(created.ok).toBe(true);
+
+      mockSelectQueue.push([{ id: "pkj-1" }]); // in use
+      const delDenied = await deleteInstansiAction(validUuid1);
+      expect(delDenied.ok).toBe(false);
+
+      mockSelectQueue.push([]); // not in use
+      const delOk = await deleteInstansiAction(validUuid1);
+      expect(delOk.ok).toBe(true);
+      expect(mockDeleteCalls).toHaveLength(1);
+    });
+
+    it("creates and deletes perusahaan cleanly", async () => {
+      mockSelectQueue.push([]);
+      mockInsertReturningQueue.push([
+        {
+          id: validUuid2,
+          nama: "PT Maju Jaya",
+          kontak: "021-1234",
+          alamat: "Jakarta",
+          createdAt: new Date("2026-01-01"),
+        },
+      ]);
+      const created = await createPerusahaanAction("PT Maju Jaya", "021-1234", "Jakarta");
+      expect(created.ok).toBe(true);
+
+      mockSelectQueue.push([]);
+      const delOk = await deletePerusahaanAction(validUuid2);
+      expect(delOk.ok).toBe(true);
+    });
+  });
+
+  describe("notifikasi.actions", () => {
+    it("blocks operator from marking another user's notification read", async () => {
+      mockRequireServerSession.mockResolvedValue(operatorSession);
+      mockSelectQueue.push([{ id: "notif-1", createdBy: "usr-other" }]);
+
+      const res = await markNotificationReadAction("notif-1");
+      expect(res.ok).toBe(false);
+    });
+
+    it("marks all notifications read and triggers deadline check", async () => {
+      const allRes = await markAllNotificationsReadAction();
+      expect(allRes.ok).toBe(true);
+      expect(mockUpdateCalls).toHaveLength(1);
+
+      const checkRes = await runDeadlineCheckAction();
+      expect(checkRes).toEqual({ ok: true, added: 1 });
+    });
+  });
+
+  describe("pengaturan.actions", () => {
+    it("validates threshold order and persists settings", async () => {
+      const invalid = await updatePengaturanAction({
+        thresholdPeringatan: 5,
+        thresholdKritis: 5,
+        highlightBarisKritis: true,
+        kopNamaInstansi: "PEMDA",
+        kopSubjudul: "Laporan",
+        kopAlamat: "Jl. Merdeka",
+        kopKota: "Jakarta",
+        kopNamaPejabat: "Budi",
+        kopJabatanPejabat: "Kepala",
+        kopNipPejabat: "123",
+        prefixNomorOtomatis: "PKJ-2026-",
+      });
+      expect(invalid.ok).toBe(false);
+
+      mockInsertReturningQueue.push([]);
+      const valid = await updatePengaturanAction({
+        thresholdPeringatan: 10,
+        thresholdKritis: 3,
+        highlightBarisKritis: true,
+        kopNamaInstansi: "PEMDA",
+        kopSubjudul: "Laporan",
+        kopAlamat: "Jl. Merdeka",
+        kopKota: "Jakarta",
+        kopNamaPejabat: "Budi",
+        kopJabatanPejabat: "Kepala",
+        kopNipPejabat: "123",
+        prefixNomorOtomatis: "PKJ-2026-",
+      });
+      expect(valid.ok).toBe(true);
+      expect(mockSyncDeadlineNotifications).toHaveBeenCalled();
+    });
+  });
+
+  describe("users.actions", () => {
+    it("validates password length, duplicate emails, and creates user via Better Auth", async () => {
+      const shortPass = await createUserAccountAction({
+        name: "Siti",
+        email: "siti@sipekerja.go.id",
+        password: "123",
+        role: "operator",
+      });
+      expect(shortPass.ok).toBe(false);
+
+      mockSelectQueue.push([{ id: "existing" }]);
+      const dupEmail = await createUserAccountAction({
+        name: "Siti",
+        email: "siti@sipekerja.go.id",
+        password: "Password123!",
+        role: "operator",
+      });
+      expect(dupEmail.ok).toBe(false);
+
+      mockSelectQueue.push([]);
+      mockCreateUser.mockResolvedValue({
+        user: { id: "usr-new", name: "Siti", email: "siti@sipekerja.go.id" },
+      });
+      const created = await createUserAccountAction({
+        name: "Siti",
+        email: "siti@sipekerja.go.id",
+        password: "Password123!",
+        role: "operator",
+      });
+      expect(created.ok).toBe(true);
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+    });
+
+    it("prevents admin from banning self, toggles ban, updates user, and resets password", async () => {
+      const selfBan = await toggleBanUserAccountAction("usr-admin-1");
+      expect(selfBan.ok).toBe(false);
+
+      mockSelectQueue.push([{ banned: false }]);
+      const banRes = await toggleBanUserAccountAction("usr-op-1");
+      expect(banRes).toEqual({ ok: true, banned: true });
+      expect(mockBanUser).toHaveBeenCalled();
+
+      mockSelectQueue.push([{ banned: true }]);
+      const unbanRes = await toggleBanUserAccountAction("usr-op-1");
+      expect(unbanRes).toEqual({ ok: true, banned: false });
+      expect(mockUnbanUser).toHaveBeenCalled();
+
+      const updateRes = await updateUserAccountAction("usr-op-1", {
+        name: "Rina Updated",
+        role: "admin",
+      });
+      expect(updateRes.ok).toBe(true);
+
+      const resetRes = await resetUserPasswordAction("usr-op-1", "NewPass123!");
+      expect(resetRes.ok).toBe(true);
+      expect(mockSetUserPassword).toHaveBeenCalled();
+    });
+  });
+});

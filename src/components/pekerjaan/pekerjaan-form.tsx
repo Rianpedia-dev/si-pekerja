@@ -11,13 +11,14 @@ import {
   ArrowLeft,
   FileSpreadsheet,
   ImagePlus,
+  Loader2,
   Plus,
   Save,
   Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -123,6 +124,10 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
     initialData?.rabFileUrl ?? null
   );
 
+  const [submitting, setSubmitting] = React.useState(false);
+  const [uploadingImage, setUploadingImage] = React.useState(false);
+  const [uploadingRab, setUploadingRab] = React.useState(false);
+
   // Quick-add dialogs
   const [openAddInstansi, setOpenAddInstansi] = React.useState(false);
   const [newInstansiNama, setNewInstansiNama] = React.useState("");
@@ -175,8 +180,9 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
     db.pengaturan
   );
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
     if (files.length === 0) return;
 
     const remaining = 10 - gambarList.length;
@@ -185,124 +191,155 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
       return;
     }
 
-    const accepted = files.slice(0, remaining);
-    accepted.forEach((file) => {
-      if (!["image/jpeg", "image/png", "image/webp", "image/svg+xml"].includes(file.type)) {
-        toast.error(`Format "${file.name}" tidak didukung. Gunakan JPG, PNG, atau WEBP.`);
-        return;
-      }
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error(`Ukuran "${file.name}" melebihi batas 5 MB.`);
-        return;
-      }
+    setUploadingImage(true);
+    try {
+      for (const file of files.slice(0, remaining)) {
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("kind", "image");
 
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result !== "string") return;
+        const res = await fetch("/api/upload", { method: "POST", body: fd });
+        const json = (await res.json()) as {
+          fileUrl?: string;
+          fileName?: string;
+          mimeType?: string;
+          fileSize?: number;
+          error?: string;
+        };
+
+        if (!res.ok || !json.fileUrl) {
+          toast.error(json.error || `Gagal mengunggah ${file.name}.`);
+          continue;
+        }
+
         setGambarList((prev) => [
           ...prev,
           {
             id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            fileUrl: reader.result as string,
-            fileName: file.name,
-            mimeType: file.type,
-            fileSize: file.size,
+            fileUrl: json.fileUrl!,
+            fileName: json.fileName ?? file.name,
+            mimeType: json.mimeType ?? file.type,
+            fileSize: json.fileSize ?? file.size,
             caption: "",
             urutan: prev.length + 1,
-            uploadedBy: currentUser?.id ?? "usr-admin-1",
+            uploadedBy: currentUser.id,
             createdAt: new Date().toISOString(),
           },
         ]);
-      };
-      reader.readAsDataURL(file);
-    });
-    e.target.value = "";
-  };
-
-  const handleRabFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error("Ukuran lampiran RAB maksimal 10 MB.");
-      return;
+      }
+    } finally {
+      setUploadingImage(false);
     }
-    setRabFileName(file.name);
-    setRabFileUrl("#mock-uploaded-rab");
-    toast.success(`Lampiran "${file.name}" siap disimpan (simulasi frontend).`);
-    e.target.value = "";
   };
 
-  const handleCreateInstansi = () => {
+  const handleRabFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploadingRab(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", "rab");
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const json = (await res.json()) as {
+        fileUrl?: string;
+        fileName?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.fileUrl) {
+        toast.error(json.error || "Gagal mengunggah lampiran RAB.");
+        return;
+      }
+      setRabFileName(json.fileName ?? file.name);
+      setRabFileUrl(json.fileUrl);
+      toast.success(`Lampiran "${file.name}" berhasil diunggah.`);
+    } finally {
+      setUploadingRab(false);
+    }
+  };
+
+  const handleCreateInstansi = async () => {
     if (newInstansiNama.trim().length < 2) {
       toast.error("Nama instansi wajib diisi.");
       return;
     }
-    const created = addInstansi(
+    const res = await addInstansi(
       newInstansiNama,
       newInstansiKode || newInstansiNama.slice(0, 6)
     );
-    form.setValue("instansiId", created.id, { shouldValidate: true });
+    if (!res.ok || !res.data) {
+      toast.error(res.error ?? "Gagal menambah instansi.");
+      return;
+    }
+    form.setValue("instansiId", res.data.id, { shouldValidate: true });
     setNewInstansiNama("");
     setNewInstansiKode("");
     setOpenAddInstansi(false);
-    toast.success(`Instansi "${created.nama}" ditambahkan.`);
+    toast.success(`Instansi "${res.data.nama}" ditambahkan.`);
   };
 
-  const handleCreatePerusahaan = () => {
+  const handleCreatePerusahaan = async () => {
     if (newPerusahaanNama.trim().length < 2) {
       toast.error("Nama perusahaan wajib diisi.");
       return;
     }
-    const created = addPerusahaan(
+    const res = await addPerusahaan(
       newPerusahaanNama,
       newPerusahaanKontak,
       newPerusahaanAlamat
     );
-    form.setValue("perusahaanId", created.id, { shouldValidate: true });
+    if (!res.ok || !res.data) {
+      toast.error(res.error ?? "Gagal menambah perusahaan.");
+      return;
+    }
+    form.setValue("perusahaanId", res.data.id, { shouldValidate: true });
     setNewPerusahaanNama("");
     setNewPerusahaanKontak("");
     setNewPerusahaanAlamat("");
     setOpenAddPerusahaan(false);
-    toast.success(`Perusahaan "${created.nama}" ditambahkan.`);
+    toast.success(`Perusahaan "${res.data.nama}" ditambahkan.`);
   };
 
-  const onSubmit = (values: PekerjaanFormValues) => {
-    // Cek unik nomer
-    const duplicate = db.pekerjaan.some(
-      (p) =>
-        !p.deletedAt &&
-        p.nomer.toLowerCase() === values.nomer.trim().toLowerCase() &&
-        p.id !== initialData?.id
-    );
-    if (duplicate) {
-      form.setError("nomer", {
-        message: "Nomer pekerjaan sudah digunakan oleh data lain.",
-      });
-      return;
-    }
+  const onSubmit = async (values: PekerjaanFormValues) => {
+    setSubmitting(true);
+    try {
+      const payload = {
+        ...values,
+        keterangan: values.keterangan ?? "",
+        rabFileName,
+        rabFileUrl,
+        gambar: gambarList,
+      };
 
-    const payload = {
-      ...values,
-      keterangan: values.keterangan ?? "",
-      rabFileName,
-      rabFileUrl,
-      gambar: gambarList,
-    };
-
-    if (mode === "create") {
-      const created = addPekerjaan(payload);
-      toast.success(`Pekerjaan "${created.namaPekerjaan}" berhasil dicatat.`);
-      router.push(`/pekerjaan/${created.id}`);
-    } else if (initialData) {
-      updatePekerjaan(initialData.id, payload);
-      toast.success("Perubahan data pekerjaan berhasil disimpan.");
-      router.push(`/pekerjaan/${initialData.id}`);
+      if (mode === "create") {
+        const res = await addPekerjaan(payload);
+        if (!res.ok || !res.data) {
+          toast.error(res.error ?? "Gagal menyimpan pekerjaan.");
+          return;
+        }
+        toast.success(`Pekerjaan "${values.namaPekerjaan}" berhasil dicatat.`);
+        router.push(`/pekerjaan/${res.data.id}`);
+      } else if (initialData) {
+        const res = await updatePekerjaan(initialData.id, payload);
+        if (!res.ok) {
+          toast.error(res.error ?? "Gagal memperbarui pekerjaan.");
+          return;
+        }
+        toast.success("Perubahan data pekerjaan berhasil disimpan.");
+        router.push(`/pekerjaan/${initialData.id}`);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 sm:space-y-5">
-      {/* Bar aksi atas: sticky di mobile agar Simpan selalu mudah dijangkau */}
+      {/* Bar aksi atas */}
       <div className="sticky top-14 z-20 -mx-3 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:static md:mx-0 md:border-none md:bg-transparent md:px-0 md:py-0">
         <Button
           type="button"
@@ -327,20 +364,28 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             variant="outline"
             className="h-9 md:h-8 px-3 text-xs"
             onClick={() => router.back()}
+            disabled={submitting}
           >
             Batal
           </Button>
-          <Button type="submit" className="h-9 md:h-8 px-3 text-xs">
-            <Save className="size-3.5 mr-1.5" />
+          <Button
+            type="submit"
+            className="h-9 md:h-8 px-3 text-xs"
+            disabled={submitting || uploadingImage || uploadingRab}
+          >
+            {submitting ? (
+              <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+            ) : (
+              <Save className="size-3.5 mr-1.5" />
+            )}
             {mode === "create" ? "Simpan" : "Perbarui"}
           </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-3">
-        {/* Kolom Kiri (2/3): Identitas, Anggaran, Masa, Dokumentasi */}
-        <div className="space-y-6 lg:col-span-2">
-          {/* Identitas Pekerjaan (Kolom 1, 2, 3, 6) */}
+        {/* Kolom Kiri (2/3) */}
+        <div className="space-y-5 lg:col-span-2">
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">
@@ -355,8 +400,8 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
                   </Label>
                   <button
                     type="button"
-                    onClick={() => {
-                      const next = generateNextNomor();
+                    onClick={async () => {
+                      const next = await generateNextNomor();
                       form.setValue("nomer", next, { shouldValidate: true });
                     }}
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
@@ -481,7 +526,6 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             </CardContent>
           </Card>
 
-          {/* Anggaran: RAB & Nilai (Kolom 5 & 7) */}
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">Anggaran</CardTitle>
@@ -544,12 +588,11 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
                     <strong>
                       {formatRupiah(watched.nilaiKontrak - watched.rabNominal)}
                     </strong>
-                    . Pastikan terdapat catatan adendum jika diperlukan.
+                    .
                   </AlertDescription>
                 </Alert>
               )}
 
-              {/* Lampiran Dokumen RAB Opsional */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-3.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <FileSpreadsheet className="size-5 shrink-0 text-primary" />
@@ -583,7 +626,11 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
                     htmlFor="rabFile"
                     className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-muted"
                   >
-                    <Upload className="size-3.5" />
+                    {uploadingRab ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="size-3.5" />
+                    )}
                     Pilih File
                   </Label>
                   <input
@@ -598,15 +645,12 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             </CardContent>
           </Card>
 
-          {/* Gambar Dokumentasi (Kolom 4) */}
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-sm font-semibold">
-                    Dokumentasi Gambar
-                  </CardTitle>
-                </div>
+                <CardTitle className="text-sm font-semibold">
+                  Dokumentasi Gambar
+                </CardTitle>
                 <span className="text-xs font-medium text-muted-foreground">
                   {gambarList.length}/10 foto
                 </span>
@@ -615,25 +659,32 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             <CardContent className="space-y-4">
               <label
                 htmlFor="uploadGambar"
-                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border bg-muted/20 px-4 py-7 text-center transition-colors hover:border-primary/50 hover:bg-primary/5"
+                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border bg-muted/20 px-4 py-6 text-center transition-colors hover:border-primary/50 hover:bg-primary/5"
               >
                 <div className="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <ImagePlus className="size-5" />
+                  {uploadingImage ? (
+                    <Loader2 className="size-5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="size-5" />
+                  )}
                 </div>
                 <div>
                   <p className="text-sm font-medium text-foreground">
-                    Klik untuk memilih foto dokumentasi
+                    {uploadingImage
+                      ? "Mengunggah foto ke server…"
+                      : "Klik untuk memilih foto dokumentasi"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Mendukung unggah beberapa foto sekaligus (disimpan di browser untuk demo)
+                    JPG, PNG, atau WEBP (maks. 5 MB/foto)
                   </p>
                 </div>
                 <input
                   id="uploadGambar"
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                  accept="image/jpeg,image/png,image/webp"
                   multiple
                   className="sr-only"
+                  disabled={uploadingImage}
                   onChange={handleImageUpload}
                 />
               </label>
@@ -696,11 +747,10 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             </CardContent>
           </Card>
 
-          {/* Keterangan Tambahan */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">
-                Keterangan &amp; Catatan Perubahan
+              <CardTitle className="text-sm font-semibold">
+                Keterangan &amp; Catatan
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -729,9 +779,8 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
           </Card>
         </div>
 
-        {/* Kolom Kanan (1/3): Masa, Bobot, Status */}
-        <div className="space-y-6">
-          {/* Masa Pelaksanaan (Kolom 8) */}
+        {/* Kolom Kanan (1/3) */}
+        <div className="space-y-5">
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">
@@ -788,7 +837,6 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             </CardContent>
           </Card>
 
-          {/* Bobot Progres & Status (Kolom 9 & 10) */}
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">
@@ -921,7 +969,7 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             >
               Batal
             </Button>
-            <Button type="button" onClick={handleCreateInstansi}>
+            <Button type="button" onClick={() => void handleCreateInstansi()}>
               Tambah
             </Button>
           </DialogFooter>
@@ -972,7 +1020,7 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             >
               Batal
             </Button>
-            <Button type="button" onClick={handleCreatePerusahaan}>
+            <Button type="button" onClick={() => void handleCreatePerusahaan()}>
               Tambah
             </Button>
           </DialogFooter>

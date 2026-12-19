@@ -1,0 +1,172 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+const { mockGetServerSession } = vi.hoisted(() => ({
+  mockGetServerSession: vi.fn(),
+}));
+
+vi.mock("@/lib/auth-server", () => ({
+  getServerSession: mockGetServerSession,
+}));
+
+const adminSession = {
+  sessionId: "sess-1",
+  user: {
+    id: "usr-admin-1",
+    name: "Budi",
+    email: "admin@sipekerja.go.id",
+    role: "admin" as const,
+    banned: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+};
+
+describe("API /api/upload and /api/files/[...path]", () => {
+  let tempDir = "";
+  let uploadPOST: typeof import("@/app/api/upload/route").POST;
+  let filesGET: typeof import("@/app/api/files/[...path]/route").GET;
+
+  beforeAll(async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "sipekerja-upload-test-"));
+    process.env.UPLOAD_DIR = tempDir;
+    vi.resetModules();
+    uploadPOST = (await import("@/app/api/upload/route")).POST;
+    filesGET = (await import("@/app/api/files/[...path]/route")).GET;
+  });
+
+  afterAll(async () => {
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetServerSession.mockResolvedValue(adminSession);
+  });
+
+  it("returns 401 when unauthenticated", async () => {
+    mockGetServerSession.mockResolvedValue(null);
+    const fd = new FormData();
+    const req = new NextRequest("http://localhost:3000/api/upload", {
+      method: "POST",
+      body: fd,
+    });
+    const res = await uploadPOST(req);
+    expect(res.status).toBe(401);
+  });
+
+  it("rejects spoofed file extension (magic bytes mismatch)", async () => {
+    const fakePng = new File([Buffer.from("not-a-real-png-header")], "fake.png", {
+      type: "image/png",
+    });
+    const fd = new FormData();
+    fd.append("file", fakePng);
+    fd.append("kind", "image");
+
+    const req = new NextRequest("http://localhost:3000/api/upload", {
+      method: "POST",
+      body: fd,
+    });
+    const res = await uploadPOST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects PDF file when kind=image", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n");
+    const pdfFile = new File([pdfBytes], "doc.pdf", {
+      type: "application/pdf",
+    });
+    const fd = new FormData();
+    fd.append("file", pdfFile);
+    fd.append("kind", "image");
+
+    const req = new NextRequest("http://localhost:3000/api/upload", {
+      method: "POST",
+      body: fd,
+    });
+    const res = await uploadPOST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it("uploads valid PNG image and serves it via /api/files with UUID filename", async () => {
+    // Valid PNG magic header + dummy payload
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const file = new File([pngBytes], "progress.png", { type: "image/png" });
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("kind", "image");
+
+    const uploadReq = new NextRequest("http://localhost:3000/api/upload", {
+      method: "POST",
+      body: fd,
+    });
+    const uploadRes = await uploadPOST(uploadReq);
+    expect(uploadRes.status).toBe(200);
+    const json = (await uploadRes.json()) as {
+      fileUrl: string;
+      fileName: string;
+      mimeType: string;
+      fileSize: number;
+    };
+
+    expect(json.fileUrl).toMatch(/^\/api\/files\/images\/[0-9a-f-]+\.png$/);
+    expect(json.fileName).toBe("progress.png");
+    expect(json.mimeType).toBe("image/png");
+
+    // Serve the uploaded file back
+    const segments = json.fileUrl.replace("/api/files/", "").split("/");
+    const getRes = await filesGET(
+      new NextRequest(`http://localhost:3000${json.fileUrl}`),
+      { params: Promise.resolve({ path: segments }) }
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get("Content-Type")).toBe("image/png");
+    const servedBuf = Buffer.from(await getRes.arrayBuffer());
+    expect(servedBuf.equals(pngBytes)).toBe(true);
+  });
+
+  it("returns base64 data URI when running on Vercel serverless", async () => {
+    process.env.VERCEL = "1";
+    try {
+      const pngBytes = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      ]);
+      const file = new File([pngBytes], "vercel.png", { type: "image/png" });
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", "image");
+
+      const res = await uploadPOST(
+        new NextRequest("http://localhost:3000/api/upload", {
+          method: "POST",
+          body: fd,
+        })
+      );
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as { fileUrl: string };
+      expect(json.fileUrl.startsWith("data:image/png;base64,")).toBe(true);
+    } finally {
+      delete process.env.VERCEL;
+    }
+  });
+
+  it("blocks path traversal and returns 404 for missing files", async () => {
+    const traversalRes = await filesGET(
+      new NextRequest("http://localhost:3000/api/files/../../.env"),
+      { params: Promise.resolve({ path: ["..", "..", ".env"] }) }
+    );
+    expect(traversalRes.status).toBe(403);
+
+    const missingRes = await filesGET(
+      new NextRequest("http://localhost:3000/api/files/images/missing.png"),
+      { params: Promise.resolve({ path: ["images", "missing.png"] }) }
+    );
+    expect(missingRes.status).toBe(404);
+  });
+});

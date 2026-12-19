@@ -151,8 +151,17 @@ export default function PekerjaanDetailPage() {
     .filter((r) => r.pekerjaanId === pekerjaan.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  const handleQuickSave = () => {
-    quickUpdateProgres(pekerjaan.id, nextBobot, nextStatus, catatan);
+  const handleQuickSave = async () => {
+    const res = await quickUpdateProgres(
+      pekerjaan.id,
+      nextBobot,
+      nextStatus,
+      catatan
+    );
+    if (!res.ok) {
+      toast.error(res.error ?? "Gagal memperbarui progres.");
+      return;
+    }
     toast.success("Progres pekerjaan diperbarui & dicatat di riwayat.");
     setCatatan("");
     setOpenQuickUpdate(false);
@@ -309,19 +318,16 @@ export default function PekerjaanDetailPage() {
                 <p className="text-base font-bold tabular-nums">
                   {formatRupiah(pekerjaan.rabNominal)}
                 </p>
-                {pekerjaan.rabFileName ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      toast.info(
-                        `Simulasi unduh lampiran "${pekerjaan.rabFileName}".`
-                      )
-                    }
+                {pekerjaan.rabFileName && pekerjaan.rabFileUrl ? (
+                  <a
+                    href={pekerjaan.rabFileUrl}
+                    target="_blank"
+                    rel="noreferrer"
                     className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                   >
                     <FileSpreadsheet className="size-3.5" />
                     {pekerjaan.rabFileName}
-                  </button>
+                  </a>
                 ) : (
                   <p className="text-[11px] text-muted-foreground">
                     Tidak ada lampiran dokumen RAB
@@ -560,7 +566,7 @@ export default function PekerjaanDetailPage() {
             >
               Batal
             </Button>
-            <Button onClick={handleQuickSave}>Simpan Progres</Button>
+            <Button onClick={() => void handleQuickSave()}>Simpan Progres</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -579,8 +585,12 @@ export default function PekerjaanDetailPage() {
             <AlertDialogCancel>Batal</AlertDialogCancel>
             <AlertDialogAction
               className="bg-rose-600 text-white hover:bg-rose-700"
-              onClick={() => {
-                deletePekerjaan(pekerjaan.id);
+              onClick={async () => {
+                const res = await deletePekerjaan(pekerjaan.id);
+                if (!res.ok) {
+                  toast.error(res.error ?? "Gagal menghapus pekerjaan.");
+                  return;
+                }
                 toast.success(`Data "${pekerjaan.nomer}" dihapus.`);
                 router.push("/pekerjaan");
               }}

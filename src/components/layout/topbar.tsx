@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   AlertTriangle,
@@ -11,7 +11,6 @@ import {
   Clock,
   LogOut,
   Moon,
-  RefreshCw,
   Sun,
 } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -51,7 +50,6 @@ function getPageTitle(pathname: string): string {
 
 export function Topbar() {
   const pathname = usePathname();
-  const router = useRouter();
   const { theme, setTheme } = useTheme();
   const {
     db,
@@ -59,29 +57,16 @@ export function Topbar() {
     unreadNotifCount,
     markNotificationRead,
     markAllNotificationsRead,
-    quickSwitchRole,
     logout,
   } = useAppStore();
 
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
 
-  const visibleNotifs = React.useMemo(() => {
-    return db.notifikasi
-      .filter((n) => {
-        const p = db.pekerjaan.find(
-          (x) => x.id === n.pekerjaanId && !x.deletedAt
-        );
-        if (!p) return false;
-        if (currentUser?.role === "operator") {
-          return p.createdBy === currentUser.id;
-        }
-        return true;
-      })
-      .slice(0, 5);
-  }, [db.notifikasi, db.pekerjaan, currentUser]);
-
-  const isAdmin = currentUser?.role === "admin";
+  const visibleNotifs = React.useMemo(
+    () => db.notifikasi.slice(0, 5),
+    [db.notifikasi]
+  );
 
   return (
     <header className="no-print sticky top-0 z-30 flex h-14 md:h-13 shrink-0 items-center justify-between gap-2 border-b border-border bg-background/95 px-3 sm:px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
@@ -124,8 +109,8 @@ export function Topbar() {
               {unreadNotifCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    markAllNotificationsRead();
+                  onClick={async () => {
+                    await markAllNotificationsRead();
                     toast.success("Semua ditandai dibaca.");
                   }}
                   className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
@@ -147,7 +132,7 @@ export function Topbar() {
                     <Link
                       key={n.id}
                       href={`/pekerjaan/${n.pekerjaanId}`}
-                      onClick={() => markNotificationRead(n.id)}
+                      onClick={() => void markNotificationRead(n.id)}
                       className={cn(
                         "flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-muted",
                         !n.isRead && "bg-accent/35"
@@ -194,7 +179,7 @@ export function Topbar() {
           )}
         </Button>
 
-        {/* User Menu (satu tempat untuk Ganti Role & Logout) */}
+        {/* User Menu */}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -205,43 +190,28 @@ export function Topbar() {
               >
                 <Avatar className="size-7">
                   <AvatarFallback className="bg-accent text-accent-foreground text-[11px] font-semibold">
-                    {currentUser ? getInitials(currentUser.name) : "U"}
+                    {getInitials(currentUser.name)}
                   </AvatarFallback>
                 </Avatar>
               </Button>
             }
           />
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuGroup>
               <DropdownMenuLabel className="flex flex-col gap-0.5 py-2">
                 <span className="text-xs font-semibold text-foreground">
-                  {currentUser?.name ?? "Pengguna"}
+                  {currentUser.name}
                 </span>
                 <span className="text-[11px] font-normal text-muted-foreground">
-                  {currentUser?.email ?? "-"}
+                  {currentUser.email} •{" "}
+                  <span className="capitalize">{currentUser.role}</span>
                 </span>
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onClick={() => {
-                const next = isAdmin ? "operator" : "admin";
-                quickSwitchRole(next);
-                toast.success(
-                  `Mode demo: ${next === "admin" ? "Admin" : "Operator"}`
-                );
-              }}
-            >
-              <RefreshCw className="size-3.5" />
-              <span>Ganti ke {isAdmin ? "Operator" : "Admin"}</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
               variant="destructive"
-              onClick={() => {
-                logout();
-                router.push("/login");
-              }}
+              onClick={() => void logout()}
             >
               <LogOut className="size-3.5" />
               <span>Keluar</span>

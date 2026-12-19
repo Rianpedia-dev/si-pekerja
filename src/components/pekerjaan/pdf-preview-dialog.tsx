@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Printer, X } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -26,11 +26,13 @@ export function PdfPreviewDialog({
   onOpenChange,
   rows,
   filterSummary,
+  exportQuery = "",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   rows: Pekerjaan[];
   filterSummary: string;
+  exportQuery?: string;
 }) {
   const { db, currentUser, getInstansiName, getPerusahaanName } = useAppStore();
   const { pengaturan } = db;
@@ -67,10 +69,28 @@ export function PdfPreviewDialog({
               </span>
             </DialogDescription>
           </div>
-          <div className="flex items-center gap-2 sm:pr-6">
-            <Button size="sm" className="h-9 sm:h-8 w-full sm:w-auto" onClick={handlePrint}>
+          <div className="flex flex-wrap items-center gap-2 sm:pr-6">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 sm:h-8 flex-1 sm:flex-initial"
+              onClick={handlePrint}
+            >
               <Printer className="size-4 mr-1.5" />
-              Cetak / Simpan PDF
+              Cetak
+            </Button>
+            <Button
+              size="sm"
+              className="h-9 sm:h-8 flex-1 sm:flex-initial"
+              render={
+                <a
+                  href={`/api/export/pdf${exportQuery ? `?${exportQuery}` : ""}`}
+                  download
+                />
+              }
+            >
+              <Download className="size-4 mr-1.5" />
+              Unduh PDF
             </Button>
           </div>
         </DialogHeader>

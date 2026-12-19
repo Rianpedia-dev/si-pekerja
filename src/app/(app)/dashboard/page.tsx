@@ -34,7 +34,6 @@ import { DeadlineBadge } from "@/components/shared/badges";
 import { PdfPreviewDialog } from "@/components/pekerjaan/pdf-preview-dialog";
 import { useAppStore } from "@/components/providers/app-store";
 import { computeDeadlineInfo, needsAttention } from "@/lib/deadline";
-import { exportPekerjaanToExcel } from "@/lib/export-utils";
 import {
   formatPersen,
   formatRupiah,
@@ -149,6 +148,15 @@ export default function DashboardPage() {
       : STATUS_META[selectedStatus as keyof typeof STATUS_META].label,
   ].join(" • ");
 
+  const exportQuery = React.useMemo(() => {
+    const params = new URLSearchParams();
+    if (selectedYear !== "ALL") params.set("year", selectedYear);
+    if (selectedInstansi !== "ALL") params.set("instansiId", selectedInstansi);
+    if (selectedStatus !== "ALL") params.set("status", selectedStatus);
+    params.set("filterSummary", filterSummary);
+    return params.toString();
+  }, [selectedYear, selectedInstansi, selectedStatus, filterSummary]);
+
   const hasFilter =
     selectedYear !== "ALL" ||
     selectedInstansi !== "ALL" ||
@@ -238,19 +246,12 @@ export default function DashboardPage() {
               <DropdownMenuContent align="end" className="w-40">
                 <DropdownMenuItem
                   onClick={() => {
-                    const filename = exportPekerjaanToExcel({
-                      rows: filteredPekerjaan,
-                      instansiList: db.instansi,
-                      perusahaanList: db.perusahaan,
-                      pengaturan: db.pengaturan,
-                      filterSummary,
-                      printedBy: currentUser?.name ?? "Admin",
-                    });
-                    toast.success(`Mengunduh ${filename}`);
+                    window.location.href = `/api/export/excel?${exportQuery}`;
+                    toast.success("Mengunduh laporan Excel (.xlsx)…");
                   }}
                 >
                   <FileSpreadsheet className="size-4 text-emerald-600" />
-                  <span>Excel (.xls)</span>
+                  <span>Excel (.xlsx)</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setOpenPdf(true)}>
                   <Printer className="size-4 text-destructive" />
@@ -382,6 +383,7 @@ export default function DashboardPage() {
         onOpenChange={setOpenPdf}
         rows={filteredPekerjaan}
         filterSummary={filterSummary}
+        exportQuery={exportQuery}
       />
     </div>
   );

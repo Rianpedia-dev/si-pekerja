@@ -1,0 +1,169 @@
+import { NextRequest, NextResponse } from "next/server";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { getServerSession } from "@/lib/auth-server";
+import { generateUuidV7 } from "@/lib/uuid";
+
+const UPLOAD_ROOT = path.resolve(
+  /*turbopackIgnore: true*/ process.cwd(),
+  process.env.UPLOAD_DIR || "./storage/uploads"
+);
+
+const IMAGE_LIMIT_BYTES = 5 * 1024 * 1024; // 5 MB
+const RAB_LIMIT_BYTES = 10 * 1024 * 1024; // 10 MB
+
+type DetectedFile = { ext: string; mime: string };
+
+function detectMagicBytes(buf: Buffer, originalName: string): DetectedFile | null {
+  if (buf.length < 4) return null;
+
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: ".jpg", mime: "image/jpeg" };
+  }
+  // PNG: 89 50 4E 47
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47
+  ) {
+    return { ext: ".png", mime: "image/png" };
+  }
+  // WEBP: RIFF....WEBP
+  if (
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return { ext: ".webp", mime: "image/webp" };
+  }
+  // PDF: %PDF
+  if (buf.subarray(0, 4).toString("ascii") === "%PDF") {
+    return { ext: ".pdf", mime: "application/pdf" };
+  }
+  // ZIP / XLSX: PK\x03\x04
+  if (
+    buf[0] === 0x50 &&
+    buf[1] === 0x4b &&
+    buf[2] === 0x03 &&
+    buf[3] === 0x04
+  ) {
+    if (originalName.toLowerCase().endsWith(".xlsx")) {
+      return {
+        ext: ".xlsx",
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      };
+    }
+  }
+  // OLE2 / XLS: D0 CF 11 E0
+  if (
+    buf[0] === 0xd0 &&
+    buf[1] === 0xcf &&
+    buf[2] === 0x11 &&
+    buf[3] === 0xe0
+  ) {
+    if (originalName.toLowerCase().endsWith(".xls")) {
+      return { ext: ".xls", mime: "application/vnd.ms-excel" };
+    }
+  }
+
+  return null;
+}
+
+export async function POST(request: NextRequest) {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const formData = await request.formData();
+  const file = formData.get("file");
+  const kind = String(formData.get("kind") || "image"); // "image" | "rab"
+
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "File wajib dikirim." }, { status: 400 });
+  }
+
+  const maxBytes = kind === "rab" ? RAB_LIMIT_BYTES : IMAGE_LIMIT_BYTES;
+  if (file.size === 0 || file.size > maxBytes) {
+    return NextResponse.json(
+      {
+        error: `Ukuran file harus antara 1 byte hingga ${Math.round(maxBytes / (1024 * 1024))} MB.`,
+      },
+      { status: 400 }
+    );
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+  const buffer = Buffer.from(arrayBuffer);
+  const detected = detectMagicBytes(buffer, file.name);
+
+  if (!detected) {
+    return NextResponse.json(
+      {
+        error:
+          "Format file tidak didukung atau signature file tidak valid (Magic Bytes mismatch).",
+      },
+      { status: 400 }
+    );
+  }
+
+  if (
+    kind === "image" &&
+    !["image/jpeg", "image/png", "image/webp"].includes(detected.mime)
+  ) {
+    return NextResponse.json(
+      { error: "Dokumentasi gambar hanya menerima JPG, PNG, atau WEBP." },
+      { status: 400 }
+    );
+  }
+
+  if (
+    kind === "rab" &&
+    ![
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+    ].includes(detected.mime)
+  ) {
+    return NextResponse.json(
+      { error: "Lampiran RAB hanya menerima PDF, XLSX, atau XLS." },
+      { status: 400 }
+    );
+  }
+
+  // Di Vercel serverless (filesystem read-only & ephemeral antar lambda),
+  // simpan sebagai data URI tervalidasi agar gambar/lampiran persisten di PostgreSQL.
+  if (process.env.VERCEL === "1") {
+    const vercelSafeLimit = 4 * 1024 * 1024;
+    if (file.size > vercelSafeLimit) {
+      return NextResponse.json(
+        { error: "Pada mode demo Vercel, ukuran file maksimal 4 MB." },
+        { status: 400 }
+      );
+    }
+    const base64 = buffer.toString("base64");
+    return NextResponse.json({
+      fileUrl: `data:${detected.mime};base64,${base64}`,
+      fileName: file.name,
+      mimeType: detected.mime,
+      fileSize: file.size,
+    });
+  }
+
+  const folder = kind === "rab" ? "rab" : "images";
+  const targetDir = path.join(/*turbopackIgnore: true*/ UPLOAD_ROOT, folder);
+  await mkdir(targetDir, { recursive: true });
+
+  const storedName = `${generateUuidV7()}${detected.ext}`;
+  const fullPath = path.join(/*turbopackIgnore: true*/ targetDir, storedName);
+  await writeFile(fullPath, buffer);
+
+  return NextResponse.json({
+    fileUrl: `/api/files/${folder}/${storedName}`,
+    fileName: file.name,
+    mimeType: detected.mime,
+    fileSize: file.size,
+  });
+}

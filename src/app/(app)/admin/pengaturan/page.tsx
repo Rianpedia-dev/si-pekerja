@@ -1,13 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  Building2,
-  Plus,
-  RotateCcw,
-  Save,
-  Trash2,
-} from "lucide-react";
+import { Building2, Plus, Save, Trash2 } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -29,16 +23,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { AccessDenied } from "@/components/shared/access-denied";
 import { useAppStore } from "@/components/providers/app-store";
 import { toast } from "sonner";
@@ -52,7 +36,6 @@ export default function AdminPengaturanPage() {
     deleteInstansi,
     addPerusahaan,
     deletePerusahaan,
-    resetDemoData,
   } = useAppStore();
 
   const [formState, setFormState] = React.useState(db.pengaturan);
@@ -61,7 +44,6 @@ export default function AdminPengaturanPage() {
   const [newPerNama, setNewPerNama] = React.useState("");
   const [newPerKontak, setNewPerKontak] = React.useState("");
   const [newPerAlamat, setNewPerAlamat] = React.useState("");
-  const [openReset, setOpenReset] = React.useState(false);
 
   React.useEffect(() => {
     setFormState(db.pengaturan);
@@ -71,7 +53,7 @@ export default function AdminPengaturanPage() {
     return <AccessDenied />;
   }
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formState.thresholdKritis >= formState.thresholdPeringatan) {
       toast.error(
@@ -79,7 +61,11 @@ export default function AdminPengaturanPage() {
       );
       return;
     }
-    updatePengaturan(formState);
+    const res = await updatePengaturan(formState);
+    if (!res.ok) {
+      toast.error(res.error ?? "Gagal menyimpan pengaturan.");
+      return;
+    }
     toast.success("Pengaturan sistem & notifikasi masa berhasil disimpan.");
   };
 
@@ -299,28 +285,6 @@ export default function AdminPengaturanPage() {
               </CardContent>
             </Card>
           </form>
-
-          {/* Reset Demo Utility */}
-          <Card className="mt-5 border-border">
-            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-xs font-semibold text-foreground">
-                  Reset Data Demo
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  Kembalikan seluruh data contoh ke kondisi awal.
-                </p>
-              </div>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={() => setOpenReset(true)}
-              >
-                <RotateCcw className="size-4 mr-1.5" />
-                Reset Data Demo
-              </Button>
-            </CardContent>
-          </Card>
         </TabsContent>
 
         {/* Tab 2: Master Instansi */}
@@ -344,12 +308,19 @@ export default function AdminPengaturanPage() {
               />
               <Button
                 className="h-10 md:h-9"
-                onClick={() => {
+                onClick={async () => {
                   if (newInsNama.trim().length < 2) {
                     toast.error("Nama instansi wajib diisi.");
                     return;
                   }
-                  addInstansi(newInsNama, newInsKode || newInsNama.slice(0, 6));
+                  const res = await addInstansi(
+                    newInsNama,
+                    newInsKode || newInsNama.slice(0, 6)
+                  );
+                  if (!res.ok) {
+                    toast.error(res.error ?? "Gagal menambah instansi.");
+                    return;
+                  }
                   setNewInsNama("");
                   setNewInsKode("");
                   toast.success("Instansi baru ditambahkan.");
@@ -386,8 +357,8 @@ export default function AdminPengaturanPage() {
                     variant="ghost"
                     size="icon"
                     className="size-9 shrink-0 text-rose-600"
-                    onClick={() => {
-                      const res = deleteInstansi(ins.id);
+                    onClick={async () => {
+                      const res = await deleteInstansi(ins.id);
                       if (!res.ok) toast.error(res.error);
                       else toast.success("Instansi dihapus.");
                     }}
@@ -431,8 +402,8 @@ export default function AdminPengaturanPage() {
                           variant="ghost"
                           size="icon-sm"
                           className="text-rose-600"
-                          onClick={() => {
-                            const res = deleteInstansi(ins.id);
+                          onClick={async () => {
+                            const res = await deleteInstansi(ins.id);
                             if (!res.ok) toast.error(res.error);
                             else toast.success("Instansi dihapus.");
                           }}
@@ -475,12 +446,20 @@ export default function AdminPengaturanPage() {
               />
               <Button
                 className="h-10 md:h-9"
-                onClick={() => {
+                onClick={async () => {
                   if (newPerNama.trim().length < 2) {
                     toast.error("Nama perusahaan wajib diisi.");
                     return;
                   }
-                  addPerusahaan(newPerNama, newPerKontak, newPerAlamat);
+                  const res = await addPerusahaan(
+                    newPerNama,
+                    newPerKontak,
+                    newPerAlamat
+                  );
+                  if (!res.ok) {
+                    toast.error(res.error ?? "Gagal menambah perusahaan.");
+                    return;
+                  }
                   setNewPerNama("");
                   setNewPerKontak("");
                   setNewPerAlamat("");
@@ -519,8 +498,8 @@ export default function AdminPengaturanPage() {
                     variant="ghost"
                     size="icon"
                     className="size-9 shrink-0 text-rose-600"
-                    onClick={() => {
-                      const res = deletePerusahaan(per.id);
+                    onClick={async () => {
+                      const res = await deletePerusahaan(per.id);
                       if (!res.ok) toast.error(res.error);
                       else toast.success("Perusahaan dihapus.");
                     }}
@@ -571,8 +550,8 @@ export default function AdminPengaturanPage() {
                           variant="ghost"
                           size="icon-sm"
                           className="text-rose-600"
-                          onClick={() => {
-                            const res = deletePerusahaan(per.id);
+                          onClick={async () => {
+                            const res = await deletePerusahaan(per.id);
                             if (!res.ok) toast.error(res.error);
                             else toast.success("Perusahaan dihapus.");
                           }}
@@ -588,31 +567,6 @@ export default function AdminPengaturanPage() {
           </Card>
         </TabsContent>
       </Tabs>
-
-      <AlertDialog open={openReset} onOpenChange={setOpenReset}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Reset Semua Data Demo?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Perubahan yang Anda buat selama demo akan dihapus dan diganti
-              dengan data contoh bawaan.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-rose-600 text-white hover:bg-rose-700"
-              onClick={() => {
-                resetDemoData();
-                setOpenReset(false);
-                toast.success("Data demo berhasil dikembalikan ke awal.");
-              }}
-            >
-              Ya, Reset
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
