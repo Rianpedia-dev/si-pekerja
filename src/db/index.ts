@@ -13,16 +13,20 @@ if (!connectionString) {
 }
 
 // Disable prepared statements for Supabase Transaction Pooler (port 6543)
+// Use small pool + explicit timeouts on serverless environments (Vercel)
+const isServerless = process.env.VERCEL === "1";
+
 export const pgClient =
   globalForDb.pgClient ??
   postgres(connectionString, {
     prepare: false,
-    max: 10,
+    max: isServerless ? 2 : 10,
+    connect_timeout: 10,
+    idle_timeout: 20,
+    max_lifetime: 60 * 30,
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.pgClient = pgClient;
-}
+globalForDb.pgClient = pgClient;
 
 export const db = drizzle({
   client: pgClient,

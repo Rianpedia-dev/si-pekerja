@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import { getSessionCookie } from "better-auth/cookies";
 
+/**
+ * Optimistic redirect di layer proxy tanpa query database ganda.
+ * Validasi sesi penuh ke PostgreSQL tetap dijalankan di requireServerSession()
+ * pada layout, Server Actions, dan API routes.
+ */
 export async function proxy(request: NextRequest) {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  const sessionCookie = getSessionCookie(request);
 
-  if (!session) {
+  if (!sessionCookie) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 

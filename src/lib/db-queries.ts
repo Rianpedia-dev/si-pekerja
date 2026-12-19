@@ -109,19 +109,15 @@ export async function fetchAuthorizedDatabaseSnapshot(
 ): Promise<DemoDatabase> {
   const isAdmin = currentUser.role === "admin";
 
-  const [
-    settings,
-    instansiRows,
-    perusahaanRows,
-    pekerjaanRows,
-    gambarRows,
-    riwayatRows,
-    notifRows,
-    userRows,
-  ] = await Promise.all([
+  // Jalankan query dalam batch kecil (maks. 2-3 paralel) agar aman terhadap
+  // batas koneksi serverless kecil (max: 2 di Vercel) dan menghindari pool hang.
+  const [settings, instansiRows, perusahaanRows] = await Promise.all([
     getPengaturanSistem(),
     db.select().from(instansi).orderBy(asc(instansi.nama)),
     db.select().from(perusahaan).orderBy(asc(perusahaan.nama)),
+  ]);
+
+  const [pekerjaanRows, gambarRows] = await Promise.all([
     isAdmin
       ? db
           .select()
@@ -142,6 +138,9 @@ export async function fetchAuthorizedDatabaseSnapshot(
       .select()
       .from(pekerjaanGambar)
       .orderBy(asc(pekerjaanGambar.urutan), asc(pekerjaanGambar.createdAt)),
+  ]);
+
+  const [riwayatRows, notifRows, userRows] = await Promise.all([
     db
       .select()
       .from(pekerjaanRiwayat)
