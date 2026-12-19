@@ -46,6 +46,10 @@ describe("API /api/upload and /api/files/[...path]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetServerSession.mockResolvedValue(adminSession);
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_STORAGE_BUCKET;
+    delete process.env.VERCEL;
   });
 
   it("returns 401 when unauthenticated", async () => {
@@ -282,6 +286,66 @@ describe("API /api/upload and /api/files/[...path]", () => {
       })
     );
     expect(res.status).toBe(400);
+  });
+
+  it("uploads and serves files via Supabase Storage when configured", async () => {
+    process.env.SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
+    process.env.SUPABASE_STORAGE_BUCKET = "sipekerja-uploads";
+
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ Key: "sipekerja-uploads/images/x.png" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(pngBytes, {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        })
+      );
+
+    try {
+      const file = new File([pngBytes], "cloud.png", { type: "image/png" });
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", "image");
+
+      const uploadRes = await uploadPOST(
+        new NextRequest("http://localhost:3000/api/upload", {
+          method: "POST",
+          body: fd,
+        })
+      );
+      expect(uploadRes.status).toBe(200);
+      const json = (await uploadRes.json()) as { fileUrl: string };
+      expect(json.fileUrl).toMatch(/^\/api\/files\/images\/[0-9a-f-]+\.png$/);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(String(fetchSpy.mock.calls[0]?.[0])).toContain(
+        "https://example.supabase.co/storage/v1/object/sipekerja-uploads/images/"
+      );
+
+      const segments = json.fileUrl.replace("/api/files/", "").split("/");
+      const getRes = await filesGET(
+        new NextRequest(`http://localhost:3000${json.fileUrl}`),
+        { params: Promise.resolve({ path: segments }) }
+      );
+      expect(getRes.status).toBe(200);
+      expect(getRes.headers.get("Content-Type")).toBe("image/png");
+      expect(Buffer.from(await getRes.arrayBuffer()).equals(pngBytes)).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+      delete process.env.SUPABASE_URL;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      delete process.env.SUPABASE_STORAGE_BUCKET;
+    }
   });
 
   it("blocks path traversal and returns 404 for missing files", async () => {

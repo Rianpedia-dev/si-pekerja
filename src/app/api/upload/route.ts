@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getServerSession } from "@/lib/auth-server";
+import {
+  isSupabaseStorageConfigured,
+  uploadToSupabaseStorage,
+} from "@/lib/supabase-storage";
 import { generateUuidV7 } from "@/lib/uuid";
 
 const UPLOAD_ROOT = path.resolve(
@@ -222,13 +226,35 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Di Vercel serverless (filesystem read-only & ephemeral antar lambda),
-  // simpan sebagai data URI tervalidasi agar gambar/lampiran persisten di PostgreSQL.
+  const folder = kind === "rab" ? "rab" : "images";
+  const storedName = `${generateUuidV7()}${detected.ext}`;
+  const objectPath = `${folder}/${storedName}`;
+
+  // Prioritaskan Supabase Storage bila sudah dikonfigurasi (aman & persisten di Vercel maupun lokal)
+  if (isSupabaseStorageConfigured()) {
+    try {
+      await uploadToSupabaseStorage(objectPath, buffer, detected.mime);
+    } catch (err) {
+      console.error("[Upload][SupabaseStorage]", err);
+      return NextResponse.json(
+        { error: "Gagal menyimpan file ke storage. Silakan coba lagi." },
+        { status: 500 }
+      );
+    }
+    return NextResponse.json({
+      fileUrl: `/api/files/${objectPath}`,
+      fileName: file.name,
+      mimeType: detected.mime,
+      fileSize: file.size,
+    });
+  }
+
+  // Fallback Vercel serverless tanpa Supabase Storage: simpan sebagai data URI tervalidasi
   if (process.env.VERCEL === "1") {
     const vercelSafeLimit = 4 * 1024 * 1024;
     if (file.size > vercelSafeLimit) {
       return NextResponse.json(
-        { error: "Pada mode demo Vercel, ukuran file maksimal 4 MB." },
+        { error: "Pada mode demo Vercel tanpa storage, ukuran file maksimal 4 MB." },
         { status: 400 }
       );
     }
@@ -241,16 +267,14 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const folder = kind === "rab" ? "rab" : "images";
   const targetDir = path.join(/*turbopackIgnore: true*/ UPLOAD_ROOT, folder);
   await mkdir(targetDir, { recursive: true });
 
-  const storedName = `${generateUuidV7()}${detected.ext}`;
   const fullPath = path.join(/*turbopackIgnore: true*/ targetDir, storedName);
   await writeFile(fullPath, buffer);
 
   return NextResponse.json({
-    fileUrl: `/api/files/${folder}/${storedName}`,
+    fileUrl: `/api/files/${objectPath}`,
     fileName: file.name,
     mimeType: detected.mime,
     fileSize: file.size,
