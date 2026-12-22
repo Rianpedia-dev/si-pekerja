@@ -38,6 +38,39 @@
   --sidebar-accent-foreground: #1e3a8a;
   --sidebar-border: #e5e7eb;
   --sidebar-ring: #3b82f6;
+
+  /* === Site background, glass & elevation (light) === */
+  --canvas: #f3f5f9;
+  --site-bg-position: 50% 42%;
+  --site-bg-scale: 1.02;
+  --site-bg-blur: 0px;
+  --site-bg-opacity: 0.65;
+  --site-bg-filter: brightness(1.1) saturate(0.82) contrast(0.92);
+  --site-bg-scrim: linear-gradient(
+    180deg,
+    rgb(248 250 252 / 0.86) 0%,
+    rgb(248 250 252 / 0.76) 42%,
+    rgb(241 245 249 / 0.88) 100%
+  );
+  --site-bg-vignette: radial-gradient(
+    120% 85% at 50% 0%,
+    transparent 38%,
+    rgb(15 23 42 / 0.09) 100%
+  );
+  --site-bg-inset: rgb(15 23 42 / 0.12);
+
+  --glass-chrome: rgb(255 255 255 / 0.72);
+  --glass-sidebar: rgb(249 250 251 / 0.84);
+  --glass-card: rgb(255 255 255 / 0.92);
+
+  --elevation-card:
+    0 1px 2px rgb(15 23 42 / 0.04), 0 6px 18px -10px rgb(15 23 42 / 0.12);
+  --elevation-panel:
+    0 1px 2px rgb(15 23 42 / 0.04), 0 16px 40px -20px rgb(15 23 42 / 0.18);
+  --elevation-bar:
+    0 1px 0 rgb(255 255 255 / 0.6) inset,
+    0 4px 14px -12px rgb(15 23 42 / 0.16);
+  --elevation-sidebar: 6px 0 20px -14px rgb(15 23 42 / 0.14);
 }
 
 .dark {
@@ -74,6 +107,36 @@
   --sidebar-accent-foreground: #bfdbfe;
   --sidebar-border: #404040;
   --sidebar-ring: #3b82f6;
+
+  /* === Site background, glass & elevation (dark) === */
+  --canvas: #070c16;
+  --site-bg-opacity: 0.55;
+  --site-bg-filter: brightness(0.6) saturate(0.9) contrast(1.05);
+  --site-bg-scrim: linear-gradient(
+    180deg,
+    rgb(7 11 20 / 0.76) 0%,
+    rgb(7 11 20 / 0.64) 45%,
+    rgb(7 11 20 / 0.86) 100%
+  );
+  --site-bg-vignette: radial-gradient(
+    120% 85% at 50% 0%,
+    transparent 30%,
+    rgb(0 0 0 / 0.4) 100%
+  );
+  --site-bg-inset: rgb(0 0 0 / 0.45);
+
+  --glass-chrome: rgb(10 15 26 / 0.68);
+  --glass-sidebar: rgb(11 17 29 / 0.78);
+  --glass-card: rgb(22 29 43 / 0.9);
+
+  --elevation-card:
+    0 1px 2px rgb(0 0 0 / 0.28), 0 10px 26px -14px rgb(0 0 0 / 0.4);
+  --elevation-panel:
+    0 1px 0 rgb(255 255 255 / 0.04) inset, 0 18px 44px -22px rgb(0 0 0 / 0.55);
+  --elevation-bar:
+    0 1px 0 rgb(255 255 255 / 0.06) inset,
+    0 6px 18px -14px rgb(0 0 0 / 0.42);
+  --elevation-sidebar: 8px 0 26px -16px rgb(0 0 0 / 0.45);
 }
 
 @theme inline {
@@ -128,10 +191,230 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
+    background-color: transparent;
   }
   html {
     @apply font-sans;
+    background-color: var(--canvas);
+  }
+}
+
+/* === Global site background === */
+.site-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  background-color: var(--canvas);
+}
+
+.site-bg__image {
+  object-fit: cover;
+  object-position: var(--site-bg-position);
+  transform: scale(var(--site-bg-scale));
+  transform-origin: center;
+  filter: var(--site-bg-filter) blur(var(--site-bg-blur));
+  opacity: var(--site-bg-opacity);
+  transition:
+    opacity 240ms ease,
+    filter 240ms ease;
+}
+
+.site-bg__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--site-bg-scrim);
+}
+
+.site-bg__vignette {
+  position: absolute;
+  inset: 0;
+  background: var(--site-bg-vignette);
+  box-shadow: inset 0 0 140px 28px var(--site-bg-inset);
+}
+
+/* Halaman login: background lebih jelas, tanpa shadow/vignette. */
+body:has(.login-page) .site-bg {
+  --site-bg-opacity: 0.94;
+  --site-bg-filter: brightness(1.04) saturate(1) contrast(0.98);
+  --site-bg-scrim:
+    radial-gradient(
+      ellipse 44% 34% at 50% 30%,
+      rgb(248 250 252 / 0.78) 0%,
+      rgb(248 250 252 / 0.42) 55%,
+      transparent 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgb(248 250 252 / 0.42) 0%,
+      rgb(248 250 252 / 0.26) 42%,
+      rgb(241 245 249 / 0.48) 100%
+    );
+}
+
+html.dark body:has(.login-page) .site-bg {
+  --site-bg-opacity: 0.86;
+  --site-bg-filter: brightness(0.8) saturate(0.95) contrast(1.02);
+  --site-bg-scrim:
+    radial-gradient(
+      ellipse 44% 34% at 50% 30%,
+      rgb(7 11 20 / 0.68) 0%,
+      rgb(7 11 20 / 0.36) 55%,
+      transparent 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgb(7 11 20 / 0.58) 0%,
+      rgb(7 11 20 / 0.36) 42%,
+      rgb(7 11 20 / 0.64) 100%
+    );
+}
+
+body:has(.login-page) .site-bg__vignette {
+  background: none;
+  box-shadow: none;
+}
+
+/* === Glass surfaces === */
+.glass-chrome {
+  background-color: var(--glass-chrome);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  backdrop-filter: blur(20px) saturate(1.25);
+}
+
+.login-card {
+  background-color: var(--glass-card);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: none;
+}
+
+@media (min-width: 768px) {
+  .app-sidebar [data-sidebar="sidebar"] {
+    background-color: var(--glass-sidebar);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    backdrop-filter: blur(20px) saturate(1.25);
+  }
+}
+
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .glass-chrome {
+    background-color: var(--card);
+  }
+  .login-card {
+    background-color: var(--card);
+  }
+  @media (min-width: 768px) {
+    .app-sidebar [data-sidebar="sidebar"] {
+      background-color: var(--sidebar);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-chrome,
+  .login-card {
+    background-color: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  @media (min-width: 768px) {
+    .app-sidebar [data-sidebar="sidebar"] {
+      background-color: var(--sidebar);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+/* === Responsive art direction === */
+@media (max-width: 1023px) {
+  :root {
+    --site-bg-position: 42% 46%;
+    --site-bg-scale: 1.03;
+    --site-bg-opacity: 0.56;
+    --site-bg-blur: 0px;
+  }
+  .dark {
+    --site-bg-opacity: 0.48;
+  }
+}
+
+@media (max-width: 639px), (max-height: 520px) and (max-width: 1023px) {
+  :root {
+    --site-bg-position: 34% 48%;
+    --site-bg-scale: 1.04;
+    --site-bg-opacity: 0.5;
+    --site-bg-blur: 0px;
+    --site-bg-scrim: linear-gradient(
+      180deg,
+      rgb(248 250 252 / 0.92) 0%,
+      rgb(248 250 252 / 0.84) 45%,
+      rgb(241 245 249 / 0.93) 100%
+    );
+  }
+  .dark {
+    --site-bg-opacity: 0.45;
+    --site-bg-scrim: linear-gradient(
+      180deg,
+      rgb(7 11 20 / 0.82) 0%,
+      rgb(7 11 20 / 0.72) 45%,
+      rgb(7 11 20 / 0.9) 100%
+    );
+  }
+}
+
+@media (max-width: 1023px) and (max-height: 520px) and (orientation: landscape) {
+  :root {
+    --site-bg-position: 50% 42%;
+  }
+}
+
+@media (min-width: 1536px) {
+  :root {
+    --site-bg-position: 50% 42%;
+    --site-bg-scale: 1.06;
+    --site-bg-blur: 1.5px;
+  }
+  .dark {
+    --site-bg-vignette: radial-gradient(
+      120% 85% at 50% 0%,
+      transparent 28%,
+      rgb(0 0 0 / 0.46) 100%
+    );
+  }
+}
+
+@media (min-width: 2200px) {
+  :root {
+    --site-bg-position: 46% 44%;
+    --site-bg-scale: 1.08;
+    --site-bg-blur: 2.5px;
+    --site-bg-opacity: 0.6;
+  }
+  .dark {
+    --site-bg-opacity: 0.52;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-bg__image {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .site-bg {
+    display: none !important;
+  }
+  html,
+  body {
+    background-color: Canvas !important;
   }
 }
 
@@ -207,11 +490,16 @@
 }
 
 @media print {
+  html,
   body {
     background: #ffffff !important;
     color: #111827 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  .site-bg {
+    display: none !important;
   }
 
   .no-print {

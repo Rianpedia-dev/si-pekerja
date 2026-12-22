@@ -65,7 +65,7 @@ export function PublicNavbar() {
   ];
 
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
+    <header className="glass-chrome no-print sticky top-0 z-40 border-b border-border/60 shadow-[var(--elevation-bar)]">
       <div className="w-full min-w-0 px-3 sm:px-4 md:px-6 lg:px-8 xl:px-10 2xl:px-12">
         <div className="flex h-14 items-center justify-between gap-2 md:h-16 xl:h-[72px]">
           <Link

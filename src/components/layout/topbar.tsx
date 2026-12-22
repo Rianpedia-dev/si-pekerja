@@ -76,7 +76,7 @@ export function Topbar() {
   );
 
   return (
-    <header className="no-print sticky top-0 z-30 flex h-14 md:h-13 shrink-0 items-center justify-between gap-2 border-b border-border bg-background/95 px-3 sm:px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+    <header className="glass-chrome no-print sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 shadow-[var(--elevation-bar)] sm:px-4 md:h-13">
       <div className="flex min-w-0 items-center gap-2">
         <SidebarTrigger className="hidden md:inline-flex -ml-1 size-7" />
         <Separator orientation="vertical" className="hidden md:block h-4" />

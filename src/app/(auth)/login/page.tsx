@@ -86,11 +86,11 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-muted/60 p-4 pt-16">
+    <div className="login-page relative flex min-h-svh items-center justify-center bg-transparent p-4 pt-16">
       <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
         <Link
           href="/"
-          className="inline-flex h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border/50 bg-background/70 px-2.5 text-xs font-medium text-muted-foreground backdrop-blur-md transition-colors outline-none hover:bg-background hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <ArrowLeft className="size-4 shrink-0" />
           <span>Kembali ke halaman publik</span>
@@ -100,12 +100,12 @@ export default function LoginPage() {
 
       <div className="w-full max-w-sm space-y-5">
         <div className="flex flex-col items-center gap-2 text-center">
-          <AppLogo size="lg" />
+          <AppLogo size="lg" className="shadow-none ring-0" />
           <h1 className="text-lg font-bold tracking-tight">{APP_NAME}</h1>
           <p className="text-xs text-muted-foreground">{APP_SUBTITLE}</p>
         </div>
 
-        <Card>
+        <Card className="login-card">
           <CardHeader className="pb-4">
             <CardTitle className="text-base">Masuk</CardTitle>
             <CardDescription className="text-xs">

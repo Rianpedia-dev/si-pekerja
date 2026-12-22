@@ -117,7 +117,7 @@ export function AppSidebar() {
     <Sidebar
       side={isMobile ? "right" : "left"}
       collapsible="icon"
-      className="no-print border-sidebar-border md:border-r"
+      className="no-print app-sidebar border-sidebar-border md:border-r md:shadow-[var(--elevation-sidebar)]"
     >
       {isMobile ? (
         <div className="flex items-center justify-end px-3 pt-2.5 pb-1">
@@ -134,7 +134,7 @@ export function AppSidebar() {
         </div>
       ) : (
         <>
-          <SidebarHeader className="px-3 py-3.5">
+          <SidebarHeader className="h-14 shrink-0 flex-row items-center border-b border-sidebar-border/60 px-3 py-0 md:h-13">
             <Link
               href={isAdmin ? "/dashboard" : "/pekerjaan"}
               className="flex items-center gap-2.5 rounded-md px-1 py-0.5 transition-colors hover:bg-sidebar-accent/60 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
@@ -145,8 +145,6 @@ export function AppSidebar() {
               </span>
             </Link>
           </SidebarHeader>
-
-          <SidebarSeparator />
         </>
       )}
 

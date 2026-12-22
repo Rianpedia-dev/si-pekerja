@@ -71,8 +71,10 @@ export function AnimatedLoader({
   return (
     <div
       className={cn(
-        "relative flex w-full flex-col items-center justify-center overflow-hidden bg-muted/60 transition-colors duration-300",
-        fullScreen ? "min-h-screen" : "min-h-[55vh] rounded-lg border border-border",
+        "relative flex w-full flex-col items-center justify-center overflow-hidden transition-colors duration-300",
+        fullScreen
+          ? "min-h-screen bg-background/25 backdrop-blur-[2px]"
+          : "min-h-[55vh] rounded-lg border border-border bg-background/45 backdrop-blur-sm",
         className
       )}
     >

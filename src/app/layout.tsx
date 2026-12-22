@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/components/providers/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { NetworkStatusBanner } from "@/components/layout/network-status-banner";
+import { SiteBackground } from "@/components/layout/site-background";
 import { APP_TITLE } from "@/lib/brand";
 import "./globals.css";
 
@@ -39,7 +40,7 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${inter.variable} ${sourceSerif4.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col font-sans">
+      <body className="min-h-full flex flex-col bg-transparent font-sans">
         <ThemeProvider
           attribute="class"
           defaultTheme="light"
@@ -47,9 +48,12 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <TooltipProvider delay={150}>
-            <NetworkStatusBanner />
-            {children}
-            <Toaster richColors position="top-right" />
+            <SiteBackground />
+            <div className="relative z-10 flex min-h-svh flex-1 flex-col">
+              <NetworkStatusBanner />
+              {children}
+              <Toaster richColors position="top-right" />
+            </div>
           </TooltipProvider>
         </ThemeProvider>
       </body>

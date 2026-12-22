@@ -26,7 +26,7 @@ export function AppShellClient({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
       <AppSidebar />
-      <SidebarInset className="min-w-0">
+      <SidebarInset className="min-w-0 bg-transparent">
         <Topbar />
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-3.5 sm:px-4 sm:py-4 md:px-5 md:py-5 lg:px-6 lg:py-5">
           {children}

@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  LayoutGrid,
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Table2,
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -59,6 +61,7 @@ import { cn } from "@/lib/utils";
 
 type SortKey = "nomer" | "nilai" | "masaSelesai" | "bobot" | "updatedAt";
 type KategoriTab = "ALL" | PekerjaanKategori;
+type TampilanData = "table" | "card";
 
 export function PublicPekerjaanView({
   data,
@@ -76,6 +79,7 @@ export function PublicPekerjaanView({
   const [page, setPage] = React.useState(1);
   const [pageSize] = React.useState(10);
   const [openFilterSheet, setOpenFilterSheet] = React.useState(false);
+  const [tampilan, setTampilan] = React.useState<TampilanData>("table");
 
   const instansiById = React.useMemo(
     () => new Map(data.instansi.map((item) => [item.id, item.nama])),
@@ -668,7 +672,53 @@ export function PublicPekerjaanView({
         </div>
       </div>
 
-      <div className="min-w-0 space-y-2.5 md:hidden">
+      {/* Pilihan tampilan khusus mobile: Tabel (default) atau Card */}
+      <div className="flex min-w-0 items-center justify-between gap-2 md:hidden">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          Tampilan
+        </span>
+        <div
+          role="group"
+          aria-label="Pilih tampilan data pekerjaan"
+          className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={tampilan === "table"}
+            onClick={() => setTampilan("table")}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              tampilan === "table"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
+          >
+            <Table2 className="size-3.5" />
+            <span>Tabel</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={tampilan === "card"}
+            onClick={() => setTampilan("card")}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              tampilan === "card"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
+          >
+            <LayoutGrid className="size-3.5" />
+            <span>Card</span>
+          </button>
+        </div>
+      </div>
+
+      <div
+        className={cn(
+          "min-w-0 space-y-2.5 md:hidden",
+          tampilan !== "card" && "hidden"
+        )}
+      >
         {paginated.length === 0 ? (
           <Card className="p-8 text-center text-xs text-muted-foreground">
             Tidak ada data pekerjaan.
@@ -692,40 +742,28 @@ export function PublicPekerjaanView({
               <Card
                 key={p.id}
                 className={cn(
-                  "min-w-0 space-y-2.5 p-3 sm:p-4",
+                  "min-w-0 space-y-3 p-3 sm:p-4",
                   cardBorder
                 )}
               >
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-semibold break-all text-primary">
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <span className="min-w-0 font-mono text-xs font-semibold break-all text-primary">
                     {p.nomer}
                   </span>
                   <StatusBadge
                     status={p.status}
-                    className="h-5 px-1.5 text-[10px]"
+                    className="h-5 shrink-0 px-1.5 text-[10px]"
                   />
                 </div>
 
-                <div className="flex min-w-0 items-start gap-2.5">
-                  {p.thumbnailUrl && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={p.thumbnailUrl}
-                      alt={p.namaPekerjaan}
-                      loading="lazy"
-                      decoding="async"
-                      className="mt-0.5 h-12 w-16 shrink-0 rounded border border-border object-cover sm:h-14 sm:w-20"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-sm leading-snug font-semibold break-words text-foreground">
-                      {p.namaPekerjaan}
-                    </p>
-                    <p className="text-[11px] leading-snug break-words text-muted-foreground">
-                      {getInstansiName(p.instansiId)} •{" "}
-                      {getPerusahaanName(p.perusahaanId)}
-                    </p>
-                  </div>
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-sm leading-snug font-semibold break-words text-foreground">
+                    {p.namaPekerjaan}
+                  </p>
+                  <p className="text-[11px] leading-snug break-words text-muted-foreground">
+                    {getInstansiName(p.instansiId)} •{" "}
+                    {getPerusahaanName(p.perusahaanId)}
+                  </p>
                 </div>
 
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -739,6 +777,17 @@ export function PublicPekerjaanView({
                 </div>
 
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10.5px]">
+                  {p.thumbnailUrl ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <CheckCircle2 className="size-3 shrink-0" />
+                      Gambar
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 font-medium text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                      <XCircle className="size-3 shrink-0" />
+                      Gambar
+                    </span>
+                  )}
                   {p.hasRab ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                       <CheckCircle2 className="size-3 shrink-0" />
@@ -793,7 +842,12 @@ export function PublicPekerjaanView({
         )}
       </div>
 
-      <Card className="hidden min-w-0 max-w-full overflow-hidden md:block">
+      <Card
+        className={cn(
+          "min-w-0 max-w-full overflow-hidden",
+          tampilan === "table" ? "block" : "hidden md:block"
+        )}
+      >
         <Table
           aria-label="Data pekerjaan"
           className="min-w-[760px] [&_td:not(:last-child)]:border-r [&_th:not(:last-child)]:border-r [&_td]:border-border/70 [&_th]:border-border/70 [&_td]:px-3 [&_td]:py-2.5 [&_th]:h-11 [&_th]:px-3 lg:min-w-[1050px] xl:[&_td]:px-4 xl:[&_td]:py-3 xl:[&_th]:h-12 xl:[&_th]:px-4 2xl:[&_td]:px-5 2xl:[&_th]:px-5"

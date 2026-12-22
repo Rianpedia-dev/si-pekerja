@@ -12,6 +12,7 @@ import {
   Download,
   Eye,
   FileSpreadsheet,
+  LayoutGrid,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -20,6 +21,7 @@ import {
   Search,
   Send,
   SlidersHorizontal,
+  Table2,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -91,6 +93,7 @@ import { cn } from "@/lib/utils";
 
 type SortKey = "nomer" | "nilai" | "masaSelesai" | "bobot" | "updatedAt";
 type KategoriTab = "ALL" | PekerjaanKategori;
+type TampilanData = "table" | "card";
 
 function parseKategoriTab(raw: string | null): KategoriTab {
   if (raw === "PENGADAAN_BARANG_JASA" || raw === "REHAB_RENOVASI") {
@@ -161,6 +164,7 @@ function PekerjaanListContent() {
   const [openFilterSheet, setOpenFilterSheet] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Pekerjaan | null>(null);
   const [openPdf, setOpenPdf] = React.useState(false);
+  const [tampilan, setTampilan] = React.useState<TampilanData>("table");
 
   const instansiItems = React.useMemo(
     () => [
@@ -831,8 +835,54 @@ function PekerjaanListContent() {
         </div>
       </div>
 
+      {/* Pilihan tampilan khusus mobile: Tabel (default) atau Card */}
+      <div className="flex min-w-0 items-center justify-between gap-2 md:hidden">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          Tampilan
+        </span>
+        <div
+          role="group"
+          aria-label="Pilih tampilan data pekerjaan"
+          className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={tampilan === "table"}
+            onClick={() => setTampilan("table")}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              tampilan === "table"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
+          >
+            <Table2 className="size-3.5" />
+            <span>Tabel</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={tampilan === "card"}
+            onClick={() => setTampilan("card")}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              tampilan === "card"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
+          >
+            <LayoutGrid className="size-3.5" />
+            <span>Card</span>
+          </button>
+        </div>
+      </div>
+
       {/* TAMPILAN MOBILE (< md): Card List Bersih */}
-      <div className="space-y-2.5 md:hidden">
+      <div
+        className={cn(
+          "min-w-0 space-y-2.5 md:hidden",
+          tampilan !== "card" && "hidden"
+        )}
+      >
         {paginated.length === 0 ? (
           <Card className="p-8 text-center text-xs text-muted-foreground">
             Tidak ada data pekerjaan.
@@ -872,27 +922,23 @@ function PekerjaanListContent() {
                   {renderRowMenu(p, editable)}
                 </div>
 
-                {/* Baris 2 & 3: Thumbnail opsional + Nama + Instansi/Perusahaan */}
+                {/* Baris 2: Nama Pekerjaan + Instansi/Perusahaan (tanpa gambar) */}
                 <Link
                   href={`/pekerjaan/${p.id}`}
-                  className="flex items-start gap-2.5"
+                  className="block space-y-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {p.gambar.length > 0 && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={p.gambar[0].fileUrl}
-                      alt={p.namaPekerjaan}
-                      className="mt-0.5 h-11 w-14 shrink-0 rounded border border-border object-cover"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-sm font-semibold leading-snug text-foreground break-words">
-                      {p.namaPekerjaan}
-                    </p>
-                    <p className="text-[11px] leading-snug text-muted-foreground break-words">
-                      {getInstansiName(p.instansiId)} •{" "}
+                  <p className="text-sm font-semibold leading-snug text-foreground break-words">
+                    {p.namaPekerjaan}
+                  </p>
+                  <div className="grid grid-cols-[62px_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px] leading-snug">
+                    <span className="text-muted-foreground">Instansi</span>
+                    <span className="break-words text-foreground/80">
+                      {getInstansiName(p.instansiId)}
+                    </span>
+                    <span className="text-muted-foreground">Perusahaan</span>
+                    <span className="break-words text-foreground/80">
                       {getPerusahaanName(p.perusahaanId)}
-                    </p>
+                    </span>
                   </div>
                 </Link>
 
@@ -904,54 +950,118 @@ function PekerjaanListContent() {
                   </span>
                 </div>
 
-                {/* Baris 5: Indikator RAB, No. SPK, Dokumentasi */}
-                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                  {p.rabFileUrl ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      <CheckCircle2 className="size-3" />
+                {/* Baris 4: Detail lengkap RAB, No. SPK, Dokumentasi, Masa */}
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-lg border border-border/60 bg-muted/30 p-2.5 text-[11px]">
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                       RAB
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 font-medium text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
-                      <XCircle className="size-3" />
-                      RAB
-                    </span>
-                  )}
-                  {p.nomorSpk?.trim() ? (
-                    <span className="inline-flex max-w-full items-center rounded-lg bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      <span className="break-words leading-snug">SPK: {p.nomorSpk}</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
-                      Belum SPK
-                    </span>
-                  )}
-                  {p.dokumentasiFileUrl ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      <CheckCircle2 className="size-3" />
+                    </p>
+                    {p.rabFileUrl ? (
+                      <a
+                        href={p.rabFileUrl}
+                        download={p.rabFileName ?? undefined}
+                        target={
+                          p.rabFileUrl.startsWith("#") ? undefined : "_blank"
+                        }
+                        rel="noreferrer"
+                        onClick={(e) => handleLampiranClick(e, p.rabFileUrl)}
+                        aria-label={`File RAB sudah diunggah: ${formatRupiah(p.rabNominal)}`}
+                        title={`File RAB sudah diunggah${p.rabFileName ? `: ${p.rabFileName}` : ""}`}
+                        className="inline-flex max-w-full items-start gap-1 font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                      >
+                        <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" />
+                        <span className="break-words leading-snug">
+                          {formatRupiah(p.rabNominal)}
+                        </span>
+                      </a>
+                    ) : (
+                      <span
+                        aria-label={`File RAB belum diunggah: ${formatRupiah(p.rabNominal)}`}
+                        title="File RAB belum diunggah"
+                        className="inline-flex max-w-full items-start gap-1 font-medium text-rose-600 dark:text-rose-400"
+                      >
+                        <XCircle className="mt-0.5 size-3.5 shrink-0" />
+                        <span className="break-words leading-snug">
+                          {formatRupiah(p.rabNominal)}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      No. SPK
+                    </p>
+                    {p.nomorSpk?.trim() ? (
+                      <span className="inline-flex max-w-full items-center rounded-md bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <span className="break-words leading-snug">
+                          {p.nomorSpk}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                        Belum SPK
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                       Dokumentasi
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
-                      Dok: Belum
-                    </span>
-                  )}
+                    </p>
+                    {p.dokumentasiFileUrl ? (
+                      <a
+                        href={p.dokumentasiFileUrl}
+                        download={p.dokumentasiFileName ?? undefined}
+                        target={
+                          p.dokumentasiFileUrl.startsWith("#")
+                            ? undefined
+                            : "_blank"
+                        }
+                        rel="noreferrer"
+                        onClick={(e) =>
+                          handleLampiranClick(e, p.dokumentasiFileUrl)
+                        }
+                        title={p.dokumentasiFileName ?? "Unduh dokumentasi"}
+                        className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      >
+                        <CheckCircle2 className="size-3.5 shrink-0" />
+                        <span>Lengkap</span>
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                        Belum
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Masa Selesai
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-muted-foreground">
+                        {formatTanggalID(p.masaSelesai)}
+                      </span>
+                      <DeadlineBadge
+                        info={deadline}
+                        className="h-5 px-1.5 text-[10px]"
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                {/* Baris 6: Nilai & Masa */}
+                {/* Baris 5: Nilai Kontrak */}
                 <div className="flex items-center justify-between gap-2 border-t border-border pt-2 text-xs">
-                  <span className="font-semibold tabular-nums text-foreground">
+                  <span className="text-[11px] text-muted-foreground">
+                    Nilai Kontrak
+                  </span>
+                  <span
+                    className="font-semibold tabular-nums text-foreground"
+                    title={formatRupiah(p.nilaiKontrak)}
+                  >
                     {formatRupiahCompact(p.nilaiKontrak)}
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-muted-foreground">
-                      {formatTanggalID(p.masaSelesai)}
-                    </span>
-                    <DeadlineBadge
-                      info={deadline}
-                      className="h-5 px-1.5 text-[10px]"
-                    />
-                  </div>
                 </div>
               </Card>
             );
@@ -959,10 +1069,18 @@ function PekerjaanListContent() {
         )}
       </div>
 
-      {/* TAMPILAN iPAD & DESKTOP (md+): Tabel Adaptif */}
-      <Card className="hidden md:block overflow-hidden">
+      {/* TAMPILAN TABEL: Mobile (sesuai pilihan) & iPad/Desktop (md+) */}
+      <Card
+        className={cn(
+          "min-w-0 max-w-full overflow-hidden",
+          tampilan === "table" ? "block" : "hidden md:block"
+        )}
+      >
         <div className="overflow-x-auto">
-          <Table className="[&_th:not(:last-child)]:border-r [&_td:not(:last-child)]:border-r [&_th]:border-border/70 [&_td]:border-border/70">
+          <Table
+            aria-label="Data pekerjaan"
+            className="min-w-[1200px] [&_th:not(:last-child)]:border-r [&_td:not(:last-child)]:border-r [&_th]:border-border/70 [&_td]:border-border/70"
+          >
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-[112px]">
@@ -976,19 +1094,19 @@ function PekerjaanListContent() {
                   </button>
                 </TableHead>
                 <TableHead className="min-w-[175px]">Pekerjaan</TableHead>
-                <TableHead className="hidden lg:table-cell min-w-[140px]">
+                <TableHead className="min-w-[140px]">
                   Instansi
                 </TableHead>
-                <TableHead className="hidden lg:table-cell w-[64px] text-center">
+                <TableHead className="w-[64px] text-center">
                   Gambar
                 </TableHead>
-                <TableHead className="hidden lg:table-cell text-center w-[64px]">
+                <TableHead className="text-center w-[64px]">
                   RAB
                 </TableHead>
-                <TableHead className="hidden lg:table-cell min-w-[140px]">
+                <TableHead className="min-w-[140px]">
                   Perusahaan
                 </TableHead>
-                <TableHead className="hidden lg:table-cell min-w-[125px]">
+                <TableHead className="min-w-[125px]">
                   No. SPK
                 </TableHead>
                 <TableHead className="text-right">
@@ -1022,7 +1140,7 @@ function PekerjaanListContent() {
                   </button>
                 </TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="hidden lg:table-cell text-center min-w-[105px]">
+                <TableHead className="text-center min-w-[105px]">
                   Dokumentasi
                 </TableHead>
                 <TableHead className="w-[44px]" />
@@ -1073,10 +1191,10 @@ function PekerjaanListContent() {
                           {p.namaPekerjaan}
                         </Link>
                       </TableCell>
-                      <TableCell className="hidden lg:table-cell min-w-[150px] max-w-[200px] whitespace-normal text-xs leading-snug text-muted-foreground break-words">
+                      <TableCell className="min-w-[150px] max-w-[200px] whitespace-normal text-xs leading-snug text-muted-foreground break-words">
                         {getInstansiName(p.instansiId)}
                       </TableCell>
-                      <TableCell className="hidden lg:table-cell text-center">
+                      <TableCell className="text-center">
                         {p.gambar.length > 0 ? (
                           <span
                             aria-label="Gambar sudah tersedia"
@@ -1096,7 +1214,7 @@ function PekerjaanListContent() {
                         )}
                       </TableCell>
                       <TableCell
-                        className="hidden lg:table-cell text-center"
+                        className="text-center"
                         title={
                           p.rabFileUrl
                             ? `${formatRupiah(p.rabNominal)} — File RAB terunggah${p.rabFileName ? ` (${p.rabFileName})` : ""}`
@@ -1126,10 +1244,10 @@ function PekerjaanListContent() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="hidden lg:table-cell min-w-[145px] max-w-[200px] whitespace-normal text-xs leading-snug text-muted-foreground break-words">
+                      <TableCell className="min-w-[145px] max-w-[200px] whitespace-normal text-xs leading-snug text-muted-foreground break-words">
                         {getPerusahaanName(p.perusahaanId)}
                       </TableCell>
-                      <TableCell className="hidden lg:table-cell min-w-[140px] max-w-[190px] whitespace-normal text-xs">
+                      <TableCell className="min-w-[140px] max-w-[190px] whitespace-normal text-xs">
                         {p.nomorSpk?.trim() ? (
                           <span className="inline-flex max-w-full items-center rounded-lg bg-emerald-50 px-2 py-1 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                             <span className="break-words leading-snug">
@@ -1170,7 +1288,7 @@ function PekerjaanListContent() {
                           className="h-5 px-2 text-[11px]"
                         />
                       </TableCell>
-                      <TableCell className="hidden lg:table-cell text-center whitespace-nowrap">
+                      <TableCell className="text-center whitespace-nowrap">
                         {p.dokumentasiFileUrl ? (
                           <a
                             href={p.dokumentasiFileUrl}

@@ -122,13 +122,15 @@ export function SystemStatusView({
   return (
     <div
       className={cn(
-        "relative flex w-full items-center justify-center overflow-hidden bg-muted/50 p-4",
-        fullScreen ? "min-h-screen" : "min-h-[65vh] rounded-lg border border-border"
+        "relative flex w-full items-center justify-center overflow-hidden p-4",
+        fullScreen
+          ? "min-h-screen bg-background/25 backdrop-blur-[2px]"
+          : "min-h-[65vh] rounded-lg border border-border bg-background/45 backdrop-blur-sm"
       )}
     >
       <div className="bg-loader-grid pointer-events-none absolute inset-0 opacity-45 dark:opacity-25" />
 
-      <Card className="relative z-10 w-full max-w-md border-border shadow-sm">
+      <Card className="relative z-10 w-full max-w-md border-border">
         <CardContent className="flex flex-col items-center gap-4 px-5 py-7 text-center sm:px-7">
           <div
             className={cn(
