@@ -1078,17 +1078,20 @@ function PekerjaanListContent() {
                       </TableCell>
                       <TableCell className="hidden lg:table-cell text-center">
                         {p.gambar.length > 0 ? (
-                          <Link href={`/pekerjaan/${p.id}`}>
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={p.gambar[0].fileUrl}
-                              alt={p.namaPekerjaan}
-                              className="mx-auto h-7 w-10 rounded border border-border object-cover"
-                            />
-                          </Link>
+                          <span
+                            aria-label="Gambar sudah tersedia"
+                            title="Gambar sudah tersedia"
+                            className="inline-flex items-center justify-center text-emerald-600"
+                          >
+                            <CheckCircle2 className="size-4" />
+                          </span>
                         ) : (
-                          <span className="text-[11px] text-muted-foreground">
-                            —
+                          <span
+                            aria-label="Gambar belum tersedia"
+                            title="Gambar belum tersedia"
+                            className="inline-flex items-center justify-center text-rose-500"
+                          >
+                            <XCircle className="size-4" />
                           </span>
                         )}
                       </TableCell>

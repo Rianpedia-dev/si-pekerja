@@ -913,17 +913,20 @@ export function PublicPekerjaanView({
                     </TableCell>
                     <TableCell className="hidden text-center lg:table-cell">
                       {p.thumbnailUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={p.thumbnailUrl}
-                          alt={p.namaPekerjaan}
-                          loading="lazy"
-                          decoding="async"
-                          className="mx-auto h-7 w-10 rounded border border-border object-cover xl:h-9 xl:w-12"
-                        />
+                        <span
+                          aria-label="Gambar sudah tersedia"
+                          title="Gambar sudah tersedia"
+                          className="inline-flex items-center justify-center text-emerald-600"
+                        >
+                          <CheckCircle2 className="size-4 xl:size-[18px]" />
+                        </span>
                       ) : (
-                        <span className="text-[11px] text-muted-foreground">
-                          —
+                        <span
+                          aria-label="Gambar belum tersedia"
+                          title="Gambar belum tersedia"
+                          className="inline-flex items-center justify-center text-rose-500"
+                        >
+                          <XCircle className="size-4 xl:size-[18px]" />
                         </span>
                       )}
                     </TableCell>
