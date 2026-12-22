@@ -20,6 +20,7 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/pekerjaan/:path*",
+    "/pengajuan/:path*",
     "/notifikasi/:path*",
     "/admin/:path*",
   ],

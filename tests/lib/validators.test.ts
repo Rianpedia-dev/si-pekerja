@@ -11,11 +11,17 @@ const validUuid2 = "019535d9-3df7-79fb-b466-fa907fa17f9f";
 describe("Zod validators", () => {
   it("validates a complete 10-column pekerjaan payload", () => {
     const res = pekerjaanInputSchema.safeParse({
-      nomer: "PKJ-2026-001",
+      kategori: "REHAB_RENOVASI",
+      nomer: "RHN-2026-001",
       namaPekerjaan: "Rehabilitasi Gedung Sekolah",
       instansiId: validUuid1,
       perusahaanId: validUuid2,
+      nomorSpk: "SPK/024/DPUPR/2026",
       rabNominal: 500_000_000,
+      rabFileName: "rab.pdf",
+      rabFileUrl: "/api/files/rab/rab.pdf",
+      dokumentasiFileName: "bast.pdf",
+      dokumentasiFileUrl: "/api/files/dokumentasi/bast.pdf",
       nilaiKontrak: 485_000_000,
       masaMulai: "2026-01-01",
       masaSelesai: "2026-06-30",
@@ -33,6 +39,24 @@ describe("Zod validators", () => {
       ],
     });
     expect(res.success).toBe(true);
+    if (res.success) {
+      expect(res.data.kategori).toBe("REHAB_RENOVASI");
+    }
+
+    const badKategori = pekerjaanInputSchema.safeParse({
+      kategori: "INVALID",
+      nomer: "PKJ-2026-001",
+      namaPekerjaan: "Uji Kategori",
+      instansiId: validUuid1,
+      perusahaanId: validUuid2,
+      rabNominal: 1000,
+      nilaiKontrak: 1000,
+      masaMulai: "2026-01-01",
+      masaSelesai: "2026-06-30",
+      bobotProgres: 50,
+      status: "BERJALAN",
+    });
+    expect(badKategori.success).toBe(false);
   });
 
   it("rejects invalid dates, out-of-range bobot, negative money, and >10 images", () => {

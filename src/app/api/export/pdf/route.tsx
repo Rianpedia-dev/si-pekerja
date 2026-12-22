@@ -1,7 +1,10 @@
 import React from "react";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import {
   Document,
+  Image as PdfImage,
   Page,
   StyleSheet,
   Text,
@@ -10,12 +13,14 @@ import {
 } from "@react-pdf/renderer";
 import { auth } from "@/lib/auth";
 import { getServerSession } from "@/lib/auth-server";
+import { APP_LOGO_PDF_RELATIVE, APP_NAME, APP_TITLE } from "@/lib/brand";
 import { queryFilteredPekerjaanForExport } from "@/lib/db-queries";
 import {
   formatPersen,
   formatRupiah,
   formatTanggalID,
   formatTanggalPanjangID,
+  KATEGORI_META,
   STATUS_META,
 } from "@/lib/format";
 
@@ -29,11 +34,24 @@ const styles = StyleSheet.create({
     color: "#111827",
   },
   kop: {
+    flexDirection: "row",
+    alignItems: "center",
     borderBottomWidth: 1.5,
     borderBottomColor: "#0f172a",
     paddingBottom: 8,
-    textAlign: "center",
     marginBottom: 8,
+  },
+  kopLogo: {
+    width: 40,
+    height: 40,
+    marginRight: 10,
+  },
+  kopTextWrap: {
+    flex: 1,
+    textAlign: "center",
+  },
+  kopSpacer: {
+    width: 50,
   },
   kopInstansi: {
     fontSize: 9,
@@ -110,17 +128,19 @@ const styles = StyleSheet.create({
     borderRightColor: "#cbd5e1",
     justifyContent: "center",
   },
-  cNo: { width: "3%", textAlign: "center" },
-  cNomer: { width: "9%" },
-  cNama: { width: "17%" },
-  cInstansi: { width: "12%" },
-  cGambar: { width: "5%", textAlign: "center" },
-  cRab: { width: "10.5%", textAlign: "right" },
-  cPerusahaan: { width: "12%" },
-  cNilai: { width: "10.5%", textAlign: "right" },
-  cMasa: { width: "10%", textAlign: "center" },
-  cBobot: { width: "5%", textAlign: "right" },
-  cStatus: { width: "6%", textAlign: "center", borderRightWidth: 0 },
+  cNo: { width: "2.8%", textAlign: "center" },
+  cNomer: { width: "8%" },
+  cNama: { width: "13.2%" },
+  cInstansi: { width: "10%" },
+  cGambar: { width: "4.5%", textAlign: "center" },
+  cRab: { width: "9.5%", textAlign: "right" },
+  cPerusahaan: { width: "10%" },
+  cSpk: { width: "8.5%" },
+  cNilai: { width: "9.5%", textAlign: "right" },
+  cMasa: { width: "9%", textAlign: "center" },
+  cBobot: { width: "4.5%", textAlign: "right" },
+  cStatus: { width: "5.5%", textAlign: "center" },
+  cDok: { width: "5%", textAlign: "center", borderRightWidth: 0 },
   totalRow: {
     flexDirection: "row",
     backgroundColor: "#e2e8f0",
@@ -172,6 +192,7 @@ export async function GET(request: NextRequest) {
   const { rows, settings } = await queryFilteredPekerjaanForExport({
     userId: session.user.id,
     isAdmin: true,
+    kategori: sp.get("kategori") ?? undefined,
     search: sp.get("search") ?? undefined,
     instansiId: sp.get("instansiId") ?? undefined,
     perusahaanId: sp.get("perusahaanId") ?? undefined,
@@ -189,16 +210,34 @@ export async function GET(request: NextRequest) {
       : 0;
   const todayStr = formatTanggalPanjangID(new Date().toISOString().slice(0, 10));
 
+  let logoDataUri: string | null = null;
+  try {
+    const logoBuf = await readFile(
+      path.join(/*turbopackIgnore: true*/ process.cwd(), APP_LOGO_PDF_RELATIVE)
+    );
+    logoDataUri = `data:image/png;base64,${logoBuf.toString("base64")}`;
+  } catch {
+    logoDataUri = null;
+  }
+
   const doc = (
-    <Document title="Laporan Rekapitulasi Pekerjaan">
+    <Document title={`Laporan Rekapitulasi Pekerjaan — ${APP_NAME}`}>
       <Page size="A4" orientation="landscape" style={styles.page}>
         {/* Kop Laporan */}
         <View style={styles.kop}>
-          <Text style={styles.kopInstansi}>
-            {settings.kopNamaInstansi.toUpperCase()}
-          </Text>
-          <Text style={styles.kopJudul}>{settings.kopSubjudul}</Text>
-          <Text style={styles.kopAlamat}>{settings.kopAlamat}</Text>
+          {logoDataUri ? (
+            <PdfImage src={logoDataUri} style={styles.kopLogo} />
+          ) : (
+            <View style={styles.kopSpacer} />
+          )}
+          <View style={styles.kopTextWrap}>
+            <Text style={styles.kopInstansi}>
+              {settings.kopNamaInstansi.toUpperCase()}
+            </Text>
+            <Text style={styles.kopJudul}>{settings.kopSubjudul}</Text>
+            <Text style={styles.kopAlamat}>{settings.kopAlamat}</Text>
+          </View>
+          <View style={styles.kopSpacer} />
         </View>
 
         <View style={styles.metaRow}>
@@ -230,20 +269,22 @@ export async function GET(request: NextRequest) {
           </View>
         </View>
 
-        {/* Tabel 10 Kolom */}
+        {/* Tabel Kolom Lengkap */}
         <View style={styles.table}>
           <View style={[styles.tableRow, styles.tableHeader]} fixed>
-            <Text style={[styles.cell, styles.cNo]}>No</Text>
-            <Text style={[styles.cell, styles.cNomer]}>Nomer</Text>
+            <Text style={[styles.cell, styles.cNo]}>#</Text>
+            <Text style={[styles.cell, styles.cNomer]}>No</Text>
             <Text style={[styles.cell, styles.cNama]}>Nama Pekerjaan</Text>
             <Text style={[styles.cell, styles.cInstansi]}>Instansi</Text>
-            <Text style={[styles.cell, styles.cGambar]}>Foto</Text>
+            <Text style={[styles.cell, styles.cGambar]}>Gambar</Text>
             <Text style={[styles.cell, styles.cRab]}>RAB</Text>
             <Text style={[styles.cell, styles.cPerusahaan]}>Perusahaan</Text>
+            <Text style={[styles.cell, styles.cSpk]}>No. SPK</Text>
             <Text style={[styles.cell, styles.cNilai]}>Nilai</Text>
             <Text style={[styles.cell, styles.cMasa]}>Masa</Text>
             <Text style={[styles.cell, styles.cBobot]}>Bobot</Text>
             <Text style={[styles.cell, styles.cStatus]}>Status</Text>
+            <Text style={[styles.cell, styles.cDok]}>Dok.</Text>
           </View>
 
           {rows.map((p, idx) => {
@@ -262,7 +303,12 @@ export async function GET(request: NextRequest) {
                 ]}
               >
                 <Text style={[styles.cell, styles.cNo]}>{idx + 1}</Text>
-                <Text style={[styles.cell, styles.cNomer]}>{p.nomer}</Text>
+                <View style={[styles.cell, styles.cNomer]}>
+                  <Text>{p.nomer}</Text>
+                  <Text style={{ fontSize: 6.2, color: "#64748b", marginTop: 1 }}>
+                    {KATEGORI_META[p.kategori].shortLabel}
+                  </Text>
+                </View>
                 <Text style={[styles.cell, styles.cNama]}>
                   {p.namaPekerjaan}
                 </Text>
@@ -273,10 +319,13 @@ export async function GET(request: NextRequest) {
                   {p.gambarCount > 0 ? `${p.gambarCount}` : "-"}
                 </Text>
                 <Text style={[styles.cell, styles.cRab]}>
-                  {formatRupiah(p.rabNominal)}
+                  {formatRupiah(p.rabNominal)} {p.rabFileUrl ? "(Ada)" : "(-)"}
                 </Text>
                 <Text style={[styles.cell, styles.cPerusahaan]}>
                   {p.perusahaanNama}
+                </Text>
+                <Text style={[styles.cell, styles.cSpk]}>
+                  {p.nomorSpk?.trim() || "-"}
                 </Text>
                 <Text style={[styles.cell, styles.cNilai]}>
                   {formatRupiah(p.nilaiKontrak)}
@@ -301,19 +350,23 @@ export async function GET(request: NextRequest) {
                 <Text style={[styles.cell, styles.cStatus]}>
                   {STATUS_META[p.status].label}
                 </Text>
+                <Text style={[styles.cell, styles.cDok]}>
+                  {p.dokumentasiFileUrl ? "Ada" : "Belum"}
+                </Text>
               </View>
             );
           })}
 
           {/* Total Row */}
           <View style={styles.totalRow} wrap={false}>
-            <Text style={[styles.cell, { width: "46%", textAlign: "right" }]}>
+            <Text style={[styles.cell, { width: "38.5%", textAlign: "right" }]}>
               TOTAL / RATA-RATA
             </Text>
             <Text style={[styles.cell, styles.cRab]}>
               {formatRupiah(totalRab)}
             </Text>
             <Text style={[styles.cell, styles.cPerusahaan]} />
+            <Text style={[styles.cell, styles.cSpk]} />
             <Text style={[styles.cell, styles.cNilai]}>
               {formatRupiah(totalNilai)}
             </Text>
@@ -322,6 +375,7 @@ export async function GET(request: NextRequest) {
               {formatPersen(avgBobot, 1)}
             </Text>
             <Text style={[styles.cell, styles.cStatus]} />
+            <Text style={[styles.cell, styles.cDok]} />
           </View>
         </View>
 
@@ -344,7 +398,7 @@ export async function GET(request: NextRequest) {
 
         {/* Footer Page Number */}
         <View style={styles.footer} fixed>
-          <Text>SIPEKERJA — Sistem Pencatatan &amp; Monitoring Pekerjaan</Text>
+          <Text>{APP_TITLE}</Text>
           <Text
             render={({ pageNumber, totalPages }) =>
               `Halaman ${pageNumber} dari ${totalPages}`

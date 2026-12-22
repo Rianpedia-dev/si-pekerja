@@ -8,6 +8,7 @@ import {
   pekerjaan,
   pekerjaanGambar,
   pekerjaanRiwayat,
+  pengajuanPerubahan,
   pengaturan,
   perusahaan,
 } from "@/db/schema";
@@ -19,6 +20,7 @@ import type {
   Pekerjaan,
   PekerjaanGambar,
   PekerjaanRiwayat,
+  PengajuanPerubahan,
   PengaturanSistem,
   Perusahaan,
   UserAccount,
@@ -29,7 +31,7 @@ export const DEFAULT_PENGATURAN: PengaturanSistem = {
   thresholdPeringatan: 7,
   thresholdKritis: 3,
   highlightBarisKritis: true,
-  kopNamaInstansi: "PEMERINTAH DAERAH — UNIT PENGADAAN & MONITORING",
+  kopNamaInstansi: "CAHAYA ABADI NASIONAL",
   kopSubjudul: "Laporan Rekapitulasi Pencatatan & Bobot Progres Pekerjaan",
   kopAlamat: "Jl. Merdeka Barat No. 10, Kompleks Perkantoran Terpadu",
   kopKota: "Jakarta",
@@ -37,6 +39,8 @@ export const DEFAULT_PENGATURAN: PengaturanSistem = {
   kopJabatanPejabat: "Kepala Bidang Monitoring & Evaluasi",
   kopNipPejabat: "19780412 200501 1 008",
   prefixNomorOtomatis: "PKJ-2026-",
+  prefixNomorPbj: "PBJ-2026-",
+  prefixNomorRehab: "RHN-2026-",
 };
 
 export async function getPengaturanSistem(): Promise<PengaturanSistem> {
@@ -140,7 +144,7 @@ export async function fetchAuthorizedDatabaseSnapshot(
       .orderBy(asc(pekerjaanGambar.urutan), asc(pekerjaanGambar.createdAt)),
   ]);
 
-  const [riwayatRows, notifRows, userRows] = await Promise.all([
+  const [riwayatRows, notifRows, userRows, pengajuanRows] = await Promise.all([
     db
       .select()
       .from(pekerjaanRiwayat)
@@ -171,6 +175,13 @@ export async function fetchAuthorizedDatabaseSnapshot(
             createdAt: authUser.createdAt,
           })
           .from(authUser),
+    isAdmin
+      ? db.select().from(pengajuanPerubahan).orderBy(desc(pengajuanPerubahan.createdAt))
+      : db
+          .select()
+          .from(pengajuanPerubahan)
+          .where(eq(pengajuanPerubahan.diajukanOleh, currentUser.id))
+          .orderBy(desc(pengajuanPerubahan.createdAt)),
   ]);
 
   const allowedPkjIds = new Set(pekerjaanRows.map((p) => p.id));
@@ -196,13 +207,17 @@ export async function fetchAuthorizedDatabaseSnapshot(
 
   const mappedPekerjaan: Pekerjaan[] = pekerjaanRows.map((p) => ({
     id: p.id,
+    kategori: p.kategori,
     nomer: p.nomer,
     namaPekerjaan: p.namaPekerjaan,
     instansiId: p.instansiId,
     perusahaanId: p.perusahaanId,
+    nomorSpk: p.nomorSpk ?? null,
     rabNominal: Number(p.rabNominal),
     rabFileName: p.rabFileName,
     rabFileUrl: p.rabFileUrl,
+    dokumentasiFileName: p.dokumentasiFileName ?? null,
+    dokumentasiFileUrl: p.dokumentasiFileUrl ?? null,
     nilaiKontrak: Number(p.nilaiKontrak),
     masaMulai: p.masaMulai,
     masaSelesai: p.masaSelesai,
@@ -270,6 +285,24 @@ export async function fetchAuthorizedDatabaseSnapshot(
     createdAt: u.createdAt.toISOString(),
   }));
 
+  const mappedPengajuan: PengajuanPerubahan[] = pengajuanRows.map((row) => ({
+    id: row.id,
+    pekerjaanId: row.pekerjaanId,
+    tipe: row.tipe,
+    status: row.status,
+    diajukanOleh: row.diajukanOleh,
+    alasanPengajuan: row.alasanPengajuan,
+    dataSebelum: row.dataSebelum,
+    dataUsulan: row.dataUsulan ?? null,
+    daftarPerubahan: row.daftarPerubahan ?? [],
+    baseUpdatedAt: row.baseUpdatedAt.toISOString(),
+    ditinjauOleh: row.ditinjauOleh,
+    catatanAdmin: row.catatanAdmin ?? "",
+    ditinjauAt: row.ditinjauAt ? row.ditinjauAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  }));
+
   return {
     users: mappedUsers,
     instansi: mappedInstansi,
@@ -277,6 +310,7 @@ export async function fetchAuthorizedDatabaseSnapshot(
     pekerjaan: mappedPekerjaan,
     riwayat: mappedRiwayat,
     notifikasi: mappedNotif,
+    pengajuan: mappedPengajuan,
     pengaturan: settings,
   };
 }
@@ -285,6 +319,7 @@ export async function queryFilteredPekerjaanForExport(params: {
   userId: string;
   isAdmin: boolean;
   search?: string;
+  kategori?: string;
   instansiId?: string;
   perusahaanId?: string;
   status?: string;
@@ -338,14 +373,20 @@ export async function queryFilteredPekerjaanForExport(params: {
       );
       return {
         id: p.id,
+        kategori: p.kategori,
         nomer: p.nomer,
         namaPekerjaan: p.namaPekerjaan,
         instansiId: p.instansiId,
         instansiNama: instansiMap.get(p.instansiId) ?? "-",
         perusahaanId: p.perusahaanId,
         perusahaanNama: perusahaanMap.get(p.perusahaanId) ?? "-",
+        nomorSpk: p.nomorSpk ?? null,
         gambarCount: gambarCountMap.get(p.id) ?? 0,
         rabNominal: Number(p.rabNominal),
+        rabFileName: p.rabFileName ?? null,
+        rabFileUrl: p.rabFileUrl ?? null,
+        dokumentasiFileName: p.dokumentasiFileName ?? null,
+        dokumentasiFileUrl: p.dokumentasiFileUrl ?? null,
         nilaiKontrak: Number(p.nilaiKontrak),
         masaMulai: p.masaMulai,
         masaSelesai: p.masaSelesai,
@@ -360,6 +401,13 @@ export async function queryFilteredPekerjaanForExport(params: {
         params.year !== "ALL" &&
         !item.masaMulai.startsWith(params.year) &&
         !item.masaSelesai.startsWith(params.year)
+      ) {
+        return false;
+      }
+      if (
+        params.kategori &&
+        params.kategori !== "ALL" &&
+        item.kategori !== params.kategori
       ) {
         return false;
       }

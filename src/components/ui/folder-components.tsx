@@ -179,7 +179,7 @@ export const Folder = ({
         animate="rest"
         variants={{ rest: {}, hover: {} }}
         className={cn(
-          "relative h-36 sm:h-40 w-full cursor-pointer overflow-hidden rounded-[22px] sm:rounded-[26px] border-t-2 bg-linear-to-b shadow-sm",
+          "relative h-36 sm:h-40 w-full min-w-0 cursor-pointer overflow-hidden rounded-[22px] sm:rounded-[26px] border-t-2 bg-linear-to-b shadow-sm",
           c.folder,
           c.folderBorder,
           className
@@ -234,7 +234,7 @@ export const Folder = ({
         {/* Front flap */}
         <div className="absolute right-0 bottom-0 left-0 z-20">
           <div className="flex items-end">
-            <div className={cn("h-4 w-24 sm:w-28 rounded-tl-lg backdrop-blur-sm", c.flap)} />
+            <div className={cn("h-4 w-20 sm:w-28 rounded-tl-lg backdrop-blur-sm", c.flap)} />
             <div className={cn("h-4 w-3 rounded-tr-[18px] backdrop-blur-sm", c.flap)} />
             <div
               className={cn(
@@ -245,25 +245,25 @@ export const Folder = ({
           </div>
           <div
             className={cn(
-              "flex min-h-[78px] sm:min-h-[86px] flex-col justify-between rounded-tr-xl px-3.5 pt-2.5 pb-3 sm:px-4 sm:pt-3 sm:pb-3.5 backdrop-blur-md",
+              "flex min-h-[78px] sm:min-h-[86px] flex-col justify-between rounded-tr-xl px-3 pt-2.5 pb-3 sm:px-4 sm:pt-3 sm:pb-3.5 backdrop-blur-md",
               c.flap
             )}
           >
             {label && (
               <span
                 className={cn(
-                  "inline-flex w-fit max-w-full truncate rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-medium text-white",
+                  "inline-flex w-fit max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] sm:px-2 sm:text-[11px] font-medium text-white",
                   c.labelBg
                 )}
               >
                 {label}
               </span>
             )}
-            <div className="space-y-1.5 pt-1">
+            <div className="space-y-1 pt-0.5 sm:space-y-1.5 sm:pt-1">
               {value !== undefined && (
                 <p
                   title={valueTitle}
-                  className="truncate text-xl sm:text-2xl font-bold leading-none tracking-tight text-white tabular-nums drop-shadow-xs"
+                  className="truncate text-base min-[420px]:text-lg sm:text-2xl font-bold leading-none tracking-tight text-white tabular-nums drop-shadow-xs"
                 >
                   {value}
                 </p>
@@ -284,7 +284,7 @@ export const Folder = ({
       animate="rest"
       variants={{ rest: {}, hover: {} }}
       className={cn(
-        "relative cursor-pointer overflow-hidden border-t-2 bg-linear-to-b",
+        "relative min-w-0 cursor-pointer overflow-hidden border-t-2 bg-linear-to-b",
         s.container,
         c.folder,
         c.folderBorder,

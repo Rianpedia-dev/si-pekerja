@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpDown,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Eye,
   FileSpreadsheet,
@@ -16,8 +18,10 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Send,
   SlidersHorizontal,
   Trash2,
+  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,16 +80,27 @@ import {
   formatRupiah,
   formatRupiahCompact,
   formatTanggalID,
+  KATEGORI_META,
+  KATEGORI_OPTIONS,
   STATUS_META,
   STATUS_OPTIONS,
 } from "@/lib/format";
-import type { Pekerjaan } from "@/types/domain";
+import type { Pekerjaan, PekerjaanKategori } from "@/types/domain";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 type SortKey = "nomer" | "nilai" | "masaSelesai" | "bobot" | "updatedAt";
+type KategoriTab = "ALL" | PekerjaanKategori;
+
+function parseKategoriTab(raw: string | null): KategoriTab {
+  if (raw === "PENGADAAN_BARANG_JASA" || raw === "REHAB_RENOVASI") {
+    return raw;
+  }
+  return "ALL";
+}
 
 function PekerjaanListContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const {
     db,
@@ -97,6 +112,39 @@ function PekerjaanListContent() {
   } = useAppStore();
 
   const isAdmin = currentUser?.role === "admin";
+  const kategoriTab = parseKategoriTab(searchParams.get("kategori"));
+
+  const handleKategoriTabChange = (next: KategoriTab) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "ALL") params.delete("kategori");
+    else params.set("kategori", next);
+    const qs = params.toString();
+    router.replace(qs ? `/pekerjaan?${qs}` : "/pekerjaan", { scroll: false });
+    setPage(1);
+  };
+
+  const scopedRows = React.useMemo(
+    () =>
+      db.pekerjaan.filter((p) => {
+        if (p.deletedAt) return false;
+        if (!isAdmin && currentUser && p.createdBy !== currentUser.id) {
+          return false;
+        }
+        return true;
+      }),
+    [db.pekerjaan, isAdmin, currentUser]
+  );
+
+  const kategoriItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Semua" },
+      ...KATEGORI_OPTIONS.map((k) => ({
+        value: k,
+        label: KATEGORI_META[k].shortLabel,
+      })),
+    ],
+    []
+  );
 
   const [search, setSearch] = React.useState("");
   const [instansiFilter, setInstansiFilter] = React.useState("ALL");
@@ -104,6 +152,7 @@ function PekerjaanListContent() {
   const [urgensiFilter, setUrgensiFilter] = React.useState(
     searchParams.get("urgensi") ?? "ALL"
   );
+  const [kelengkapanFilter, setKelengkapanFilter] = React.useState("ALL");
   const [sortKey, setSortKey] = React.useState<SortKey>("updatedAt");
   const [sortDir, setSortDir] = React.useState<"asc" | "desc">("desc");
   const [page, setPage] = React.useState(1);
@@ -115,14 +164,14 @@ function PekerjaanListContent() {
 
   const instansiItems = React.useMemo(
     () => [
-      { value: "ALL", label: "Instansi" },
+      { value: "ALL", label: "Semua" },
       ...db.instansi.map((ins) => ({ value: ins.id, label: ins.nama })),
     ],
     [db.instansi]
   );
   const statusItems = React.useMemo(
     () => [
-      { value: "ALL", label: "Status" },
+      { value: "ALL", label: "Semua" },
       ...STATUS_OPTIONS.map((st) => ({
         value: st,
         label: STATUS_META[st].label,
@@ -132,7 +181,7 @@ function PekerjaanListContent() {
   );
   const urgensiItems = React.useMemo(
     () => [
-      { value: "ALL", label: "Masa" },
+      { value: "ALL", label: "Semua" },
       { value: "PERHATIAN", label: "Perlu Perhatian" },
       { value: "OVERDUE", label: "Terlambat" },
       { value: "KRITIS", label: "Kritis (H-3)" },
@@ -141,13 +190,37 @@ function PekerjaanListContent() {
     ],
     []
   );
+  const kelengkapanItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Semua" },
+      { value: "LENGKAP", label: "Lengkap Semua" },
+      { value: "BELUM_RAB", label: "Belum RAB" },
+      { value: "BELUM_SPK", label: "Belum SPK" },
+      { value: "BELUM_DOK", label: "Belum Dokumentasi" },
+    ],
+    []
+  );
+
+  const handleLampiranClick = React.useCallback(
+    (
+      e: React.MouseEvent<HTMLAnchorElement>,
+      url: string | null | undefined
+    ) => {
+      if (!url || url.startsWith("#")) {
+        e.preventDefault();
+        toast.info(
+          "Ini file contoh (data demo). Unggah file asli untuk mengunduh."
+        );
+      }
+    },
+    []
+  );
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return db.pekerjaan
+    return scopedRows
       .filter((p) => {
-        if (p.deletedAt) return false;
-        if (!isAdmin && currentUser && p.createdBy !== currentUser.id) {
+        if (kategoriTab !== "ALL" && p.kategori !== kategoriTab) {
           return false;
         }
         if (instansiFilter !== "ALL" && p.instansiId !== instansiFilter) {
@@ -184,10 +257,22 @@ function PekerjaanListContent() {
             return false;
           }
         }
+        if (kelengkapanFilter !== "ALL") {
+          const hasRab = Boolean(p.rabFileUrl);
+          const hasSpk = Boolean(p.nomorSpk?.trim());
+          const hasDok = Boolean(p.dokumentasiFileUrl);
+          if (kelengkapanFilter === "LENGKAP" && !(hasRab && hasSpk && hasDok)) {
+            return false;
+          }
+          if (kelengkapanFilter === "BELUM_RAB" && hasRab) return false;
+          if (kelengkapanFilter === "BELUM_SPK" && hasSpk) return false;
+          if (kelengkapanFilter === "BELUM_DOK" && hasDok) return false;
+        }
         if (q) {
           const hay = [
             p.nomer,
             p.namaPekerjaan,
+            p.nomorSpk ?? "",
             getInstansiName(p.instansiId),
             getPerusahaanName(p.perusahaanId),
           ]
@@ -208,14 +293,14 @@ function PekerjaanListContent() {
         return sortDir === "asc" ? cmp : -cmp;
       });
   }, [
-    db.pekerjaan,
+    scopedRows,
     db.pengaturan,
-    isAdmin,
-    currentUser,
+    kategoriTab,
     search,
     instansiFilter,
     statusFilter,
     urgensiFilter,
+    kelengkapanFilter,
     sortKey,
     sortDir,
     getInstansiName,
@@ -229,37 +314,42 @@ function PekerjaanListContent() {
     safePage * pageSize
   );
 
-  const summary = React.useMemo(() => {
-    const rab = filtered.reduce((s, r) => s + r.rabNominal, 0);
-    const nilai = filtered.reduce((s, r) => s + r.nilaiKontrak, 0);
-    const avg =
-      filtered.length > 0
-        ? filtered.reduce((s, r) => s + r.bobotProgres, 0) / filtered.length
-        : 0;
-    return { rab, nilai, avg };
-  }, [filtered]);
-
   const filterSummary =
     [
+      kategoriTab !== "ALL" ? KATEGORI_META[kategoriTab].label : null,
       search ? `"${search}"` : null,
       instansiFilter !== "ALL" ? getInstansiName(instansiFilter) : null,
       statusFilter !== "ALL"
         ? STATUS_META[statusFilter as keyof typeof STATUS_META].label
         : null,
       urgensiFilter !== "ALL" ? `Masa: ${urgensiFilter}` : null,
+      kelengkapanFilter !== "ALL"
+        ? `Kelengkapan: ${
+            kelengkapanItems.find((k) => k.value === kelengkapanFilter)?.label ??
+            kelengkapanFilter
+          }`
+        : null,
     ]
       .filter(Boolean)
       .join(" • ") || "Semua Data";
 
   const exportQuery = React.useMemo(() => {
     const params = new URLSearchParams();
+    if (kategoriTab !== "ALL") params.set("kategori", kategoriTab);
     if (search.trim()) params.set("search", search.trim());
     if (instansiFilter !== "ALL") params.set("instansiId", instansiFilter);
     if (statusFilter !== "ALL") params.set("status", statusFilter);
     if (urgensiFilter !== "ALL") params.set("urgensi", urgensiFilter);
     params.set("filterSummary", filterSummary);
     return params.toString();
-  }, [search, instansiFilter, statusFilter, urgensiFilter, filterSummary]);
+  }, [
+    kategoriTab,
+    search,
+    instansiFilter,
+    statusFilter,
+    urgensiFilter,
+    filterSummary,
+  ]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -274,66 +364,107 @@ function PekerjaanListContent() {
     setInstansiFilter("ALL");
     setStatusFilter("ALL");
     setUrgensiFilter("ALL");
+    setKelengkapanFilter("ALL");
+    if (kategoriTab !== "ALL") handleKategoriTabChange("ALL");
     setPage(1);
   };
 
   const activeDropdownFilters =
+    (kategoriTab !== "ALL" ? 1 : 0) +
     (instansiFilter !== "ALL" ? 1 : 0) +
     (statusFilter !== "ALL" ? 1 : 0) +
-    (urgensiFilter !== "ALL" ? 1 : 0);
+    (urgensiFilter !== "ALL" ? 1 : 0) +
+    (kelengkapanFilter !== "ALL" ? 1 : 0);
 
   const hasFilter = Boolean(search) || activeDropdownFilters > 0;
 
-  const renderRowMenu = (p: Pekerjaan, editable: boolean) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button variant="ghost" size="icon-sm" className="size-8 md:size-7">
-            <MoreHorizontal className="size-4" />
-          </Button>
-        }
-      />
-      <DropdownMenuContent align="end" className="w-36">
-        <DropdownMenuItem render={<Link href={`/pekerjaan/${p.id}`} />}>
-          <Eye className="size-3.5" />
-          <span>Detail</span>
-        </DropdownMenuItem>
-        {editable && (
-          <DropdownMenuItem render={<Link href={`/pekerjaan/${p.id}/edit`} />}>
-            <Pencil className="size-3.5" />
-            <span>Edit</span>
+  const pendingPengajuanByPekerjaanId = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of db.pengajuan ?? []) {
+      if (item.status === "MENUNGGU") {
+        map.set(item.pekerjaanId, item.id);
+      }
+    }
+    return map;
+  }, [db.pengajuan]);
+
+  const renderRowMenu = (p: Pekerjaan, editable: boolean) => {
+    const isOperatorOwner =
+      currentUser?.role === "operator" && currentUser.id === p.createdBy;
+    const pendingPengajuanId = pendingPengajuanByPekerjaanId.get(p.id);
+
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" size="icon-sm" className="size-8 md:size-7">
+              <MoreHorizontal className="size-4" />
+            </Button>
+          }
+        />
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem render={<Link href={`/pekerjaan/${p.id}`} />}>
+            <Eye className="size-3.5" />
+            <span>Detail</span>
           </DropdownMenuItem>
-        )}
-        {isAdmin && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => setDeleteTarget(p)}
-            >
-              <Trash2 className="size-3.5" />
-              <span>Hapus</span>
+          {editable && (
+            <DropdownMenuItem render={<Link href={`/pekerjaan/${p.id}/edit`} />}>
+              <Pencil className="size-3.5" />
+              <span>Edit</span>
             </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+          )}
+          {isOperatorOwner && !pendingPengajuanId && (
+            <DropdownMenuItem
+              render={<Link href={`/pekerjaan/${p.id}/ajukan`} />}
+            >
+              <Send className="size-3.5" />
+              <span>Ajukan Perubahan</span>
+            </DropdownMenuItem>
+          )}
+          {isOperatorOwner && pendingPengajuanId && (
+            <DropdownMenuItem
+              render={<Link href={`/pengajuan/${pendingPengajuanId}`} />}
+            >
+              <Clock className="size-3.5" />
+              <span>Lihat Pengajuan</span>
+            </DropdownMenuItem>
+          )}
+          {isAdmin && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => setDeleteTarget(p)}
+              >
+                <Trash2 className="size-3.5" />
+                <span>Hapus</span>
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
+
+  const tambahHref =
+    kategoriTab === "ALL"
+      ? "/pekerjaan/baru"
+      : `/pekerjaan/baru?kategori=${kategoriTab}`;
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
       {/* Toolbar responsif */}
-      <div className="flex flex-wrap items-center justify-between gap-2 md:flex-col md:items-stretch md:gap-2.5 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2 md:flex-col md:items-stretch md:gap-2.5 xl:flex-row xl:items-end xl:justify-between">
         <div className="contents md:flex md:flex-wrap md:items-end md:gap-2">
           {/* Search input */}
-          <div className="order-1 flex w-full flex-col gap-1 md:order-none md:w-64">
+          <div className="order-1 flex w-full flex-col gap-1 md:order-none md:w-56 xl:w-60">
             <span className="hidden md:block text-[11px] font-medium text-muted-foreground">
               Pencarian
             </span>
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Cari nomer, pekerjaan, instansi…"
+                placeholder="Cari no, SPK, pekerjaan, instansi…"
                 className="pl-8 h-9 md:h-8 text-sm md:text-xs bg-card"
                 value={search}
                 onChange={(e) => {
@@ -371,6 +502,28 @@ function PekerjaanListContent() {
               </SheetHeader>
               <div className="space-y-3 px-4">
                 <div className="space-y-1.5">
+                  <Label className="text-xs">Bagian</Label>
+                  <Select
+                    items={kategoriItems}
+                    value={kategoriTab}
+                    onValueChange={(v) =>
+                      handleKategoriTabChange((v ?? "ALL") as KategoriTab)
+                    }
+                  >
+                    <SelectTrigger className="h-10 w-full text-sm">
+                      <SelectValue placeholder="Pilih bagian" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {kategoriItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
                   <Label className="text-xs">Instansi</Label>
                   <Select
                     items={instansiItems}
@@ -384,7 +537,7 @@ function PekerjaanListContent() {
                       <SelectValue placeholder="Instansi" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">Instansi</SelectItem>
+                      <SelectItem value="ALL">Semua</SelectItem>
                       {db.instansi.map((ins) => (
                         <SelectItem key={ins.id} value={ins.id}>
                           {ins.nama}
@@ -408,7 +561,7 @@ function PekerjaanListContent() {
                       <SelectValue placeholder="Status" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">Status</SelectItem>
+                      <SelectItem value="ALL">Semua</SelectItem>
                       {STATUS_OPTIONS.map((st) => (
                         <SelectItem key={st} value={st}>
                           {STATUS_META[st].label}
@@ -432,12 +585,35 @@ function PekerjaanListContent() {
                       <SelectValue placeholder="Masa" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">Masa</SelectItem>
+                      <SelectItem value="ALL">Semua</SelectItem>
                       <SelectItem value="PERHATIAN">Perlu Perhatian</SelectItem>
                       <SelectItem value="OVERDUE">Terlambat</SelectItem>
                       <SelectItem value="KRITIS">Kritis (H-3)</SelectItem>
                       <SelectItem value="H7">Mendekati (H-7)</SelectItem>
                       <SelectItem value="AMAN">Aman</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Kelengkapan</Label>
+                  <Select
+                    items={kelengkapanItems}
+                    value={kelengkapanFilter}
+                    onValueChange={(v) => {
+                      setKelengkapanFilter(v ?? "ALL");
+                      setPage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-10 w-full text-sm">
+                      <SelectValue placeholder="Kelengkapan" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {kelengkapanItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -467,6 +643,30 @@ function PekerjaanListContent() {
           <div className="hidden md:flex md:flex-wrap md:items-end md:gap-2">
             <div className="flex flex-col gap-1">
               <span className="text-[11px] font-medium text-muted-foreground">
+                Bagian
+              </span>
+              <Select
+                items={kategoriItems}
+                value={kategoriTab}
+                onValueChange={(v) =>
+                  handleKategoriTabChange((v ?? "ALL") as KategoriTab)
+                }
+              >
+                <SelectTrigger className="h-8 w-[145px] text-xs bg-card">
+                  <SelectValue placeholder="Pilih bagian" />
+                </SelectTrigger>
+                <SelectContent>
+                  {kategoriItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">
                 Instansi
               </span>
               <Select
@@ -477,11 +677,11 @@ function PekerjaanListContent() {
                   setPage(1);
                 }}
               >
-                <SelectTrigger className="h-8 w-[220px] text-xs bg-card">
+                <SelectTrigger className="h-8 w-[190px] xl:w-[210px] text-xs bg-card">
                   <SelectValue placeholder="Pilih instansi" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ALL">Instansi</SelectItem>
+                  <SelectItem value="ALL">Semua</SelectItem>
                   {db.instansi.map((ins) => (
                     <SelectItem key={ins.id} value={ins.id}>
                       {ins.nama}
@@ -507,7 +707,7 @@ function PekerjaanListContent() {
                   <SelectValue placeholder="Pilih status" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ALL">Status</SelectItem>
+                  <SelectItem value="ALL">Semua</SelectItem>
                   {STATUS_OPTIONS.map((st) => (
                     <SelectItem key={st} value={st}>
                       {STATUS_META[st].label}
@@ -533,12 +733,37 @@ function PekerjaanListContent() {
                   <SelectValue placeholder="Pilih masa" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ALL">Masa</SelectItem>
+                  <SelectItem value="ALL">Semua</SelectItem>
                   <SelectItem value="PERHATIAN">Perlu Perhatian</SelectItem>
                   <SelectItem value="OVERDUE">Terlambat</SelectItem>
                   <SelectItem value="KRITIS">Kritis (H-3)</SelectItem>
                   <SelectItem value="H7">Mendekati (H-7)</SelectItem>
                   <SelectItem value="AMAN">Aman</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Kelengkapan
+              </span>
+              <Select
+                items={kelengkapanItems}
+                value={kelengkapanFilter}
+                onValueChange={(v) => {
+                  setKelengkapanFilter(v ?? "ALL");
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="h-8 w-[155px] text-xs bg-card">
+                  <SelectValue placeholder="Kelengkapan" />
+                </SelectTrigger>
+                <SelectContent>
+                  {kelengkapanItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -576,7 +801,12 @@ function PekerjaanListContent() {
               <DropdownMenuContent align="end" className="w-40">
                 <DropdownMenuItem
                   onClick={() => {
-                    window.location.href = `/api/export/excel?${exportQuery}`;
+                    const link = document.createElement("a");
+                    link.href = `/api/export/excel?${exportQuery}`;
+                    link.rel = "noopener";
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
                     toast.success("Mengunduh laporan Excel (.xlsx)…");
                   }}
                 >
@@ -593,44 +823,12 @@ function PekerjaanListContent() {
 
           <Button
             className="h-9 md:h-8 px-3 text-xs"
-            render={<Link href="/pekerjaan/baru" />}
+            render={<Link href={tambahHref} />}
           >
             <Plus className="size-3.5 mr-1" />
             Tambah
           </Button>
         </div>
-      </div>
-
-      {/* Ringkasan Angka (2x2 di mobile, 1 baris di sm+) */}
-      <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg border border-border bg-muted/40 px-3.5 py-2 text-[11px] text-muted-foreground sm:flex sm:flex-wrap sm:items-center sm:text-xs">
-        <span>
-          <strong className="text-foreground">{filtered.length}</strong>{" "}
-          pekerjaan
-        </span>
-        <span>
-          RAB:{" "}
-          <strong
-            className="text-foreground tabular-nums"
-            title={formatRupiah(summary.rab)}
-          >
-            {formatRupiahCompact(summary.rab)}
-          </strong>
-        </span>
-        <span>
-          Nilai:{" "}
-          <strong
-            className="text-foreground tabular-nums"
-            title={formatRupiah(summary.nilai)}
-          >
-            {formatRupiahCompact(summary.nilai)}
-          </strong>
-        </span>
-        <span>
-          Rata-rata bobot:{" "}
-          <strong className="text-primary tabular-nums">
-            {formatPersen(summary.avg)}
-          </strong>
-        </span>
       </div>
 
       {/* TAMPILAN MOBILE (< md): Card List Bersih */}
@@ -653,16 +851,16 @@ function PekerjaanListContent() {
               DEADLINE_META[deadline.level].rowClass
                 ? DEADLINE_META[deadline.level].borderClass
                 : "";
-            const editable = canEditPekerjaan(p);
+            const editable = canEditPekerjaan();
 
             return (
               <Card key={p.id} className={cn("p-3.5 space-y-2.5", cardBorder)}>
                 {/* Baris 1: Nomer + Status + Menu */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <Link
                       href={`/pekerjaan/${p.id}`}
-                      className="font-mono text-xs font-semibold text-primary hover:underline truncate"
+                      className="font-mono text-xs font-semibold text-primary hover:underline break-all"
                     >
                       {p.nomer}
                     </Link>
@@ -688,10 +886,10 @@ function PekerjaanListContent() {
                     />
                   )}
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                    <p className="text-sm font-semibold leading-snug text-foreground break-words">
                       {p.namaPekerjaan}
                     </p>
-                    <p className="truncate text-[11px] text-muted-foreground">
+                    <p className="text-[11px] leading-snug text-muted-foreground break-words">
                       {getInstansiName(p.instansiId)} •{" "}
                       {getPerusahaanName(p.perusahaanId)}
                     </p>
@@ -706,7 +904,41 @@ function PekerjaanListContent() {
                   </span>
                 </div>
 
-                {/* Baris 5: Nilai & Masa */}
+                {/* Baris 5: Indikator RAB, No. SPK, Dokumentasi */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                  {p.rabFileUrl ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <CheckCircle2 className="size-3" />
+                      RAB
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 font-medium text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                      <XCircle className="size-3" />
+                      RAB
+                    </span>
+                  )}
+                  {p.nomorSpk?.trim() ? (
+                    <span className="inline-flex max-w-full items-center rounded-lg bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <span className="break-words leading-snug">SPK: {p.nomorSpk}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                      Belum SPK
+                    </span>
+                  )}
+                  {p.dokumentasiFileUrl ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <CheckCircle2 className="size-3" />
+                      Dokumentasi
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                      Dok: Belum
+                    </span>
+                  )}
+                </div>
+
+                {/* Baris 6: Nilai & Masa */}
                 <div className="flex items-center justify-between gap-2 border-t border-border pt-2 text-xs">
                   <span className="font-semibold tabular-nums text-foreground">
                     {formatRupiahCompact(p.nilaiKontrak)}
@@ -730,7 +962,7 @@ function PekerjaanListContent() {
       {/* TAMPILAN iPAD & DESKTOP (md+): Tabel Adaptif */}
       <Card className="hidden md:block overflow-hidden">
         <div className="overflow-x-auto">
-          <Table>
+          <Table className="[&_th:not(:last-child)]:border-r [&_td:not(:last-child)]:border-r [&_th]:border-border/70 [&_td]:border-border/70">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-[112px]">
@@ -739,22 +971,25 @@ function PekerjaanListContent() {
                     onClick={() => toggleSort("nomer")}
                     className="inline-flex items-center gap-1 font-medium"
                   >
-                    Nomer
+                    No
                     <ArrowUpDown className="size-3" />
                   </button>
                 </TableHead>
-                <TableHead className="min-w-[200px]">Pekerjaan</TableHead>
-                <TableHead className="hidden lg:table-cell min-w-[145px]">
+                <TableHead className="min-w-[175px]">Pekerjaan</TableHead>
+                <TableHead className="hidden lg:table-cell min-w-[140px]">
                   Instansi
                 </TableHead>
-                <TableHead className="hidden xl:table-cell w-[56px] text-center">
-                  Foto
+                <TableHead className="hidden lg:table-cell w-[64px] text-center">
+                  Gambar
                 </TableHead>
-                <TableHead className="hidden xl:table-cell text-right">
+                <TableHead className="hidden lg:table-cell text-center w-[64px]">
                   RAB
                 </TableHead>
-                <TableHead className="hidden xl:table-cell min-w-[145px]">
+                <TableHead className="hidden lg:table-cell min-w-[140px]">
                   Perusahaan
+                </TableHead>
+                <TableHead className="hidden lg:table-cell min-w-[125px]">
+                  No. SPK
                 </TableHead>
                 <TableHead className="text-right">
                   <button
@@ -766,7 +1001,7 @@ function PekerjaanListContent() {
                     <ArrowUpDown className="size-3" />
                   </button>
                 </TableHead>
-                <TableHead className="min-w-[125px]">
+                <TableHead className="min-w-[120px]">
                   <button
                     type="button"
                     onClick={() => toggleSort("masaSelesai")}
@@ -776,7 +1011,7 @@ function PekerjaanListContent() {
                     <ArrowUpDown className="size-3" />
                   </button>
                 </TableHead>
-                <TableHead className="w-[84px]">
+                <TableHead className="w-[76px]">
                   <button
                     type="button"
                     onClick={() => toggleSort("bobot")}
@@ -787,6 +1022,9 @@ function PekerjaanListContent() {
                   </button>
                 </TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="hidden lg:table-cell text-center min-w-[105px]">
+                  Dokumentasi
+                </TableHead>
                 <TableHead className="w-[44px]" />
               </TableRow>
             </TableHeader>
@@ -794,7 +1032,7 @@ function PekerjaanListContent() {
               {paginated.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={11}
+                    colSpan={13}
                     className="h-28 text-center text-xs text-muted-foreground"
                   >
                     Tidak ada data pekerjaan.
@@ -812,14 +1050,14 @@ function PekerjaanListContent() {
                   const rowHighlight = db.pengaturan.highlightBarisKritis
                     ? DEADLINE_META[deadline.level].rowClass
                     : "";
-                  const editable = canEditPekerjaan(p);
+                  const editable = canEditPekerjaan();
 
                   return (
                     <TableRow
                       key={p.id}
                       className={cn("transition-colors", rowHighlight)}
                     >
-                      <TableCell className="font-mono text-xs whitespace-nowrap">
+                      <TableCell className="max-w-[135px] font-mono text-xs whitespace-normal break-words leading-snug">
                         <Link
                           href={`/pekerjaan/${p.id}`}
                           className="text-primary hover:underline"
@@ -827,21 +1065,18 @@ function PekerjaanListContent() {
                           {p.nomer}
                         </Link>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="min-w-[175px] max-w-[240px] whitespace-normal">
                         <Link
                           href={`/pekerjaan/${p.id}`}
-                          className="line-clamp-1 text-xs font-medium text-foreground hover:text-primary"
-                          title={p.namaPekerjaan}
+                          className="block text-xs font-medium leading-snug text-foreground hover:text-primary break-words"
                         >
                           {p.namaPekerjaan}
                         </Link>
                       </TableCell>
-                      <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">
-                        <span className="line-clamp-1">
-                          {getInstansiName(p.instansiId)}
-                        </span>
+                      <TableCell className="hidden lg:table-cell min-w-[150px] max-w-[200px] whitespace-normal text-xs leading-snug text-muted-foreground break-words">
+                        {getInstansiName(p.instansiId)}
                       </TableCell>
-                      <TableCell className="hidden xl:table-cell text-center">
+                      <TableCell className="hidden lg:table-cell text-center">
                         {p.gambar.length > 0 ? (
                           <Link href={`/pekerjaan/${p.id}`}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -858,15 +1093,51 @@ function PekerjaanListContent() {
                         )}
                       </TableCell>
                       <TableCell
-                        className="hidden xl:table-cell text-right text-xs tabular-nums whitespace-nowrap"
-                        title={formatRupiah(p.rabNominal)}
+                        className="hidden lg:table-cell text-center"
+                        title={
+                          p.rabFileUrl
+                            ? `${formatRupiah(p.rabNominal)} — File RAB terunggah${p.rabFileName ? ` (${p.rabFileName})` : ""}`
+                            : `${formatRupiah(p.rabNominal)} — File RAB belum diunggah`
+                        }
                       >
-                        {formatRupiahCompact(p.rabNominal)}
+                        {p.rabFileUrl ? (
+                          <a
+                            href={p.rabFileUrl}
+                            download={p.rabFileName ?? undefined}
+                            target={p.rabFileUrl.startsWith("#") ? undefined : "_blank"}
+                            rel="noreferrer"
+                            onClick={(e) => handleLampiranClick(e, p.rabFileUrl)}
+                            aria-label="File RAB sudah diunggah"
+                            title={`File RAB sudah diunggah${p.rabFileName ? `: ${p.rabFileName}` : ""}`}
+                            className="inline-flex items-center justify-center text-emerald-600 hover:text-emerald-700"
+                          >
+                            <CheckCircle2 className="size-4" />
+                          </a>
+                        ) : (
+                          <span
+                            aria-label="File RAB belum diunggah"
+                            title="File RAB belum diunggah"
+                            className="inline-flex items-center justify-center text-rose-500"
+                          >
+                            <XCircle className="size-4" />
+                          </span>
+                        )}
                       </TableCell>
-                      <TableCell className="hidden xl:table-cell text-xs text-muted-foreground">
-                        <span className="line-clamp-1">
-                          {getPerusahaanName(p.perusahaanId)}
-                        </span>
+                      <TableCell className="hidden lg:table-cell min-w-[145px] max-w-[200px] whitespace-normal text-xs leading-snug text-muted-foreground break-words">
+                        {getPerusahaanName(p.perusahaanId)}
+                      </TableCell>
+                      <TableCell className="hidden lg:table-cell min-w-[140px] max-w-[190px] whitespace-normal text-xs">
+                        {p.nomorSpk?.trim() ? (
+                          <span className="inline-flex max-w-full items-center rounded-lg bg-emerald-50 px-2 py-1 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            <span className="break-words leading-snug">
+                              {p.nomorSpk}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10.5px] text-muted-foreground whitespace-nowrap">
+                            Belum SPK
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell
                         className="text-right text-xs font-medium tabular-nums whitespace-nowrap"
@@ -895,6 +1166,32 @@ function PekerjaanListContent() {
                           status={p.status}
                           className="h-5 px-2 text-[11px]"
                         />
+                      </TableCell>
+                      <TableCell className="hidden lg:table-cell text-center whitespace-nowrap">
+                        {p.dokumentasiFileUrl ? (
+                          <a
+                            href={p.dokumentasiFileUrl}
+                            download={p.dokumentasiFileName ?? undefined}
+                            target={
+                              p.dokumentasiFileUrl.startsWith("#")
+                                ? undefined
+                                : "_blank"
+                            }
+                            rel="noreferrer"
+                            onClick={(e) =>
+                              handleLampiranClick(e, p.dokumentasiFileUrl)
+                            }
+                            title={p.dokumentasiFileName ?? "Unduh dokumentasi"}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          >
+                            <CheckCircle2 className="size-3 shrink-0" />
+                            <span>Lengkap</span>
+                          </a>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10.5px] text-muted-foreground">
+                            Belum
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         {renderRowMenu(p, editable)}

@@ -1,6 +1,12 @@
 import { format, parseISO, isValid } from "date-fns";
 import { id as localeId } from "date-fns/locale";
-import type { DeadlineLevel, PekerjaanStatus } from "@/types/domain";
+import type {
+  DeadlineLevel,
+  PekerjaanKategori,
+  PekerjaanStatus,
+  PengajuanStatus,
+  PengajuanTipe,
+} from "@/types/domain";
 
 export function formatRupiah(amount: number): string {
   return new Intl.NumberFormat("id-ID", {
@@ -87,6 +93,50 @@ export function getInitials(name: string): string {
     .join("");
 }
 
+export const KATEGORI_OPTIONS: PekerjaanKategori[] = [
+  "PENGADAAN_BARANG_JASA",
+  "REHAB_RENOVASI",
+];
+
+export const KATEGORI_META: Record<
+  PekerjaanKategori,
+  {
+    label: string;
+    shortLabel: string;
+    description: string;
+    defaultPrefix: string;
+    namaPlaceholder: string;
+    spkPlaceholder: string;
+    badgeClass: string;
+    chartColor: string;
+  }
+> = {
+  PENGADAAN_BARANG_JASA: {
+    label: "Pengadaan Barang & Jasa",
+    shortLabel: "Pengadaan",
+    description:
+      "Pengadaan alat, server, komputer, kendaraan, ATK, dan jasa konsultansi atau operasional.",
+    defaultPrefix: "PBJ-2026-",
+    namaPlaceholder: "cth: Pengadaan Perangkat Server Backup Multi-Lokasi",
+    spkPlaceholder: "cth: SPK/012/PBJ/2026",
+    badgeClass:
+      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800",
+    chartColor: "#0284c7",
+  },
+  REHAB_RENOVASI: {
+    label: "Rehab & Renovasi",
+    shortLabel: "Rehab",
+    description:
+      "Rehabilitasi, renovasi, perbaikan struktur, dan pemeliharaan gedung atau ruang kerja.",
+    defaultPrefix: "RHN-2026-",
+    namaPlaceholder: "cth: Rehabilitasi Gedung Aula & Ruang Layanan",
+    spkPlaceholder: "cth: SPK/008/RHN/2026",
+    badgeClass:
+      "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+    chartColor: "#d97706",
+  },
+};
+
 export const STATUS_OPTIONS: PekerjaanStatus[] = [
   "DRAFT",
   "BERJALAN",
@@ -138,6 +188,50 @@ export const STATUS_META: Record<
       "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800/70 dark:text-zinc-400 dark:border-zinc-700",
     dotColor: "bg-zinc-400",
     chartColor: "#71717a",
+  },
+};
+
+export const PENGAJUAN_TIPE_META: Record<
+  PengajuanTipe,
+  { label: string; shortLabel: string; badgeClass: string }
+> = {
+  UBAH: {
+    label: "Perubahan",
+    shortLabel: "Perubahan",
+    badgeClass:
+      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800",
+  },
+  HAPUS: {
+    label: "Hapus",
+    shortLabel: "Hapus",
+    badgeClass:
+      "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
+  },
+};
+
+export const PENGAJUAN_STATUS_META: Record<
+  PengajuanStatus,
+  { label: string; badgeClass: string }
+> = {
+  MENUNGGU: {
+    label: "Menunggu",
+    badgeClass:
+      "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+  },
+  DISETUJUI: {
+    label: "Disetujui",
+    badgeClass:
+      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+  },
+  DITOLAK: {
+    label: "Ditolak",
+    badgeClass:
+      "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
+  },
+  DIBATALKAN: {
+    label: "Dibatalkan",
+    badgeClass:
+      "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800/70 dark:text-zinc-400 dark:border-zinc-700",
   },
 };
 

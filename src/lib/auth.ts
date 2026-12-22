@@ -5,24 +5,17 @@ import { nextCookies } from "better-auth/next-js";
 import { db } from "@/db";
 import * as authSchema from "@/db/auth-schema";
 import { ac, adminRole, operatorRole } from "@/lib/permissions";
+import { resolveAuthOrigins } from "@/lib/auth-origins";
+
+const authOrigins = resolveAuthOrigins();
 
 export const auth = betterAuth({
   baseURL: {
-    allowedHosts: [
-      "localhost:*",
-      "127.0.0.1:*",
-      "demo-apps-ten.vercel.app",
-      "*.vercel.app",
-    ],
-    fallback: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+    allowedHosts: authOrigins.allowedHosts,
+    fallback: authOrigins.fallbackUrl,
     protocol: "auto",
   },
-  trustedOrigins: [
-    "http://localhost:3000",
-    "https://demo-apps-ten.vercel.app",
-    "https://*.vercel.app",
-    ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
-  ],
+  trustedOrigins: authOrigins.trustedOrigins,
   secret: process.env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, {
     provider: "pg",

@@ -2,17 +2,50 @@
 
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
-import { DEADLINE_META, STATUS_META } from "@/lib/format";
-import type { DeadlineInfo, PekerjaanStatus, UserRole } from "@/types/domain";
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
+  DEADLINE_META,
+  KATEGORI_META,
+  PENGAJUAN_STATUS_META,
+  PENGAJUAN_TIPE_META,
+  STATUS_META,
+} from "@/lib/format";
+import type {
+  DeadlineInfo,
+  PekerjaanKategori,
+  PekerjaanStatus,
+  PengajuanStatus,
+  PengajuanTipe,
+  UserRole,
+} from "@/types/domain";
+import {
   ShieldCheck,
   UserCheck,
-  XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+export function KategoriBadge({
+  kategori,
+  short = false,
+  className,
+}: {
+  kategori: PekerjaanKategori;
+  short?: boolean;
+  className?: string;
+}) {
+  const meta = KATEGORI_META[kategori];
+  return (
+    <Badge
+      variant="outline"
+      className={cn(
+        "font-medium border whitespace-nowrap",
+        meta.badgeClass,
+        className
+      )}
+    >
+      {short ? meta.shortLabel : meta.label}
+    </Badge>
+  );
+}
 
 export function StatusBadge({
   status,
@@ -25,9 +58,8 @@ export function StatusBadge({
   return (
     <Badge
       variant="outline"
-      className={cn("font-medium gap-1.5 border whitespace-nowrap", meta.badgeClass, className)}
+      className={cn("font-medium border whitespace-nowrap", meta.badgeClass, className)}
     >
-      <span className={cn("size-1.5 rounded-full shrink-0", meta.dotColor)} />
       {meta.label}
     </Badge>
   );
@@ -43,24 +75,49 @@ export function DeadlineBadge({
   showFull?: boolean;
 }) {
   const meta = DEADLINE_META[info.level];
-  const Icon =
-    info.level === "OVERDUE"
-      ? AlertTriangle
-      : info.level === "H0" || info.level === "H3" || info.level === "H7"
-        ? Clock
-        : info.level === "SELESAI"
-          ? CheckCircle2
-          : info.level === "DIBATALKAN"
-            ? XCircle
-            : CheckCircle2;
 
   return (
     <Badge
       variant="outline"
-      className={cn("font-medium gap-1 border whitespace-nowrap", meta.badgeClass, className)}
+      className={cn("font-medium border whitespace-nowrap", meta.badgeClass, className)}
     >
-      <Icon className="size-3 shrink-0" />
       {showFull ? info.label : info.shortLabel}
+    </Badge>
+  );
+}
+
+export function PengajuanStatusBadge({
+  status,
+  className,
+}: {
+  status: PengajuanStatus;
+  className?: string;
+}) {
+  const meta = PENGAJUAN_STATUS_META[status];
+  return (
+    <Badge
+      variant="outline"
+      className={cn("font-medium border whitespace-nowrap", meta.badgeClass, className)}
+    >
+      {meta.label}
+    </Badge>
+  );
+}
+
+export function PengajuanTipeBadge({
+  tipe,
+  className,
+}: {
+  tipe: PengajuanTipe;
+  className?: string;
+}) {
+  const meta = PENGAJUAN_TIPE_META[tipe];
+  return (
+    <Badge
+      variant="outline"
+      className={cn("font-medium border whitespace-nowrap", meta.badgeClass, className)}
+    >
+      {meta.label}
     </Badge>
   );
 }

@@ -10,7 +10,7 @@ export const statement = {
 export const ac = createAccessControl(statement);
 
 export const operatorRole = ac.newRole({
-  pekerjaan: ["create", "read", "update"],
+  pekerjaan: ["create", "read"],
   notifikasi: ["read"],
 });
 

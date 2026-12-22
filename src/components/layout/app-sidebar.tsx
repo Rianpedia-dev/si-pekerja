@@ -6,9 +6,9 @@ import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Bell,
-  Building2,
   ClipboardList,
   FilePlus2,
+  GitPullRequest,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -33,19 +33,23 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { AppLogo } from "@/components/shared/app-logo";
 import { useAppStore } from "@/components/providers/app-store";
-import { getInitials } from "@/lib/format";
+import { APP_NAME } from "@/lib/brand";
 
 export function AppSidebar() {
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
-  const { currentUser, unreadNotifCount, logout } = useAppStore();
+  const { currentUser, unreadNotifCount, pendingPengajuanCount, pengajuanAttention, logout } =
+    useAppStore();
   const { isMobile, setOpenMobile } = useSidebar();
 
-  const [mounted, setMounted] = React.useState(false);
-  React.useEffect(() => setMounted(true), []);
+  const mounted = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
 
   // Otomatis tutup drawer sidebar di mobile setiap berpindah halaman
   React.useEffect(() => {
@@ -76,6 +80,14 @@ export function AppSidebar() {
       href: "/pekerjaan/baru",
       icon: FilePlus2,
       active: pathname === "/pekerjaan/baru",
+    },
+    {
+      title: "Pengajuan",
+      href: "/pengajuan",
+      icon: GitPullRequest,
+      active: pathname === "/pengajuan" || pathname.startsWith("/pengajuan/"),
+      badge: pendingPengajuanCount > 0 ? pendingPengajuanCount : undefined,
+      dot: pengajuanAttention,
     },
     {
       title: "Notifikasi",
@@ -125,13 +137,11 @@ export function AppSidebar() {
           <SidebarHeader className="px-3 py-3.5">
             <Link
               href={isAdmin ? "/dashboard" : "/pekerjaan"}
-              className="flex items-center gap-2.5 rounded-md px-1 py-0.5 transition-colors hover:bg-sidebar-accent/60"
+              className="flex items-center gap-2.5 rounded-md px-1 py-0.5 transition-colors hover:bg-sidebar-accent/60 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
             >
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <Building2 className="size-4" />
-              </div>
-              <span className="text-sm font-bold tracking-tight text-sidebar-foreground group-data-[collapsible=icon]:hidden">
-                SIPEKERJA
+              <AppLogo size="md" />
+              <span className="text-[13px] font-bold leading-tight tracking-tight text-sidebar-foreground group-data-[collapsible=icon]:hidden">
+                {APP_NAME}
               </span>
             </Link>
           </SidebarHeader>
@@ -159,6 +169,11 @@ export function AppSidebar() {
                   {item.badge !== undefined && (
                     <SidebarMenuBadge className="rounded-full bg-destructive px-1.5 text-[10px] font-semibold text-white">
                       {item.badge}
+                    </SidebarMenuBadge>
+                  )}
+                  {item.badge === undefined && "dot" in item && item.dot && (
+                    <SidebarMenuBadge className="bg-transparent">
+                      <span className="size-2 rounded-full bg-amber-500" />
                     </SidebarMenuBadge>
                   )}
                 </SidebarMenuItem>
@@ -191,58 +206,42 @@ export function AppSidebar() {
         )}
       </SidebarContent>
 
-      <SidebarSeparator />
+      {isMobile && (
+        <>
+          <SidebarSeparator />
 
-      <SidebarFooter className="p-2.5 space-y-2">
-        {isMobile && (
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-start gap-2.5 h-10 text-xs font-medium"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          >
-            {mounted && theme === "dark" ? (
-              <>
-                <Sun className="size-4" />
-                <span>Mode Terang</span>
-              </>
-            ) : (
-              <>
-                <Moon className="size-4" />
-                <span>Mode Gelap</span>
-              </>
-            )}
-          </Button>
-        )}
+          <SidebarFooter className="p-2.5 space-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full justify-start gap-2.5 h-10 text-xs font-medium"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            >
+              {mounted && theme === "dark" ? (
+                <>
+                  <Sun className="size-4" />
+                  <span>Mode Terang</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="size-4" />
+                  <span>Mode Gelap</span>
+                </>
+              )}
+            </Button>
 
-        <div className="flex items-center gap-2.5 rounded-md px-1.5 py-1 group-data-[collapsible=icon]:justify-center">
-          <Avatar className="size-8 md:size-7 shrink-0">
-            <AvatarFallback className="bg-accent text-accent-foreground text-[11px] font-semibold">
-              {currentUser ? getInitials(currentUser.name) : "U"}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-            <p className="truncate text-xs font-medium text-sidebar-foreground">
-              {currentUser?.name ?? "Pengguna"}
-            </p>
-            <p className="truncate text-[11px] capitalize text-muted-foreground">
-              {currentUser?.role ?? "guest"}
-            </p>
-          </div>
-          {isMobile && (
             <Button
               type="button"
               variant="ghost"
-              size="icon"
-              className="size-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              aria-label="Keluar"
+              className="w-full justify-start gap-2.5 h-10 text-xs font-medium text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => void logout()}
             >
               <LogOut className="size-4" />
+              <span>Keluar</span>
             </Button>
-          )}
-        </div>
-      </SidebarFooter>
+          </SidebarFooter>
+        </>
+      )}
 
       <SidebarRail />
     </Sidebar>

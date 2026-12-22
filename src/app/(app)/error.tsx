@@ -11,15 +11,10 @@ export default function AppSegmentError({
   error: unknown;
   retry: () => void;
 }) {
-  const [mode, setMode] = React.useState<"offline" | "maintenance">("maintenance");
+  const mode = isLikelyNetworkError(error) ? "offline" : "maintenance";
 
   React.useEffect(() => {
     console.error("[AppSegmentError]", error);
-    if (isLikelyNetworkError(error)) {
-      setMode("offline");
-    } else {
-      setMode("maintenance");
-    }
   }, [error]);
 
   const digest =

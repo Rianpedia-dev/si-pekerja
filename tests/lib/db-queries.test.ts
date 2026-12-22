@@ -109,6 +109,7 @@ describe("db-queries", () => {
         createdAt: new Date("2026-01-01"),
       },
     ]);
+    mockSelectQueue.push([]); // pengajuan
 
     const snapshot = await fetchAuthorizedDatabaseSnapshot({
       id: "usr-op-1",
@@ -130,6 +131,7 @@ describe("db-queries", () => {
     mockSelectQueue.push([
       {
         id: "pkj-1",
+        kategori: "PENGADAAN_BARANG_JASA",
         nomer: "PKJ-2026-001",
         namaPekerjaan: "Jalan Poros",
         instansiId: "ins-1",
@@ -143,6 +145,7 @@ describe("db-queries", () => {
       },
       {
         id: "pkj-2",
+        kategori: "REHAB_RENOVASI",
         nomer: "PKJ-2026-002",
         namaPekerjaan: "Gedung Sekolah",
         instansiId: "ins-2",
@@ -165,12 +168,14 @@ describe("db-queries", () => {
     const res = await queryFilteredPekerjaanForExport({
       userId: "usr-admin-1",
       isAdmin: true,
+      kategori: "PENGADAAN_BARANG_JASA",
       search: "poros",
       status: "BERJALAN",
     });
 
     expect(res.rows).toHaveLength(1);
     expect(res.rows[0].nomer).toBe("PKJ-2026-001");
+    expect(res.rows[0].kategori).toBe("PENGADAAN_BARANG_JASA");
     expect(res.rows[0].gambarCount).toBe(2);
   });
 });

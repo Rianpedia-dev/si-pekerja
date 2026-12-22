@@ -135,7 +135,7 @@ function detectMagicBytes(buf: Buffer, originalName: string): DetectedFile | nul
   if (buf.subarray(0, 4).toString("ascii") === "%PDF") {
     return { ext: ".pdf", mime: "application/pdf" };
   }
-  // ZIP / XLSX: PK\x03\x04
+  // ZIP / XLSX / DOCX: PK\x03\x04
   if (
     buf[0] === 0x50 &&
     buf[1] === 0x4b &&
@@ -148,8 +148,14 @@ function detectMagicBytes(buf: Buffer, originalName: string): DetectedFile | nul
         mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       };
     }
+    if (lowerName.endsWith(".docx")) {
+      return {
+        ext: ".docx",
+        mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      };
+    }
   }
-  // OLE2 / XLS: D0 CF 11 E0
+  // OLE2 / XLS / DOC: D0 CF 11 E0
   if (
     buf[0] === 0xd0 &&
     buf[1] === 0xcf &&
@@ -158,6 +164,9 @@ function detectMagicBytes(buf: Buffer, originalName: string): DetectedFile | nul
   ) {
     if (lowerName.endsWith(".xls")) {
       return { ext: ".xls", mime: "application/vnd.ms-excel" };
+    }
+    if (lowerName.endsWith(".doc")) {
+      return { ext: ".doc", mime: "application/msword" };
     }
   }
 
@@ -172,13 +181,16 @@ export async function POST(request: NextRequest) {
 
   const formData = await request.formData();
   const file = formData.get("file");
-  const kind = String(formData.get("kind") || "image"); // "image" | "rab"
+  const kind = String(formData.get("kind") || "image"); // "image" | "rab" | "dokumentasi"
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "File wajib dikirim." }, { status: 400 });
   }
 
-  const maxBytes = kind === "rab" ? RAB_LIMIT_BYTES : IMAGE_LIMIT_BYTES;
+  const maxBytes =
+    kind === "rab" || kind === "dokumentasi"
+      ? RAB_LIMIT_BYTES
+      : IMAGE_LIMIT_BYTES;
   if (file.size === 0 || file.size > maxBytes) {
     return NextResponse.json(
       {
@@ -226,7 +238,32 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const folder = kind === "rab" ? "rab" : "images";
+  if (
+    kind === "dokumentasi" &&
+    !detected.mime.startsWith("image/") &&
+    ![
+      "application/pdf",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+    ].includes(detected.mime)
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Lampiran dokumentasi hanya menerima PDF, DOC/DOCX, XLS/XLSX, atau file gambar.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const folder =
+    kind === "rab"
+      ? "rab"
+      : kind === "dokumentasi"
+        ? "dokumentasi"
+        : "images";
   const storedName = `${generateUuidV7()}${detected.ext}`;
   const objectPath = `${folder}/${storedName}`;
 
@@ -249,8 +286,21 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // Fallback Vercel serverless tanpa Supabase Storage: simpan sebagai data URI tervalidasi
+  // Fallback Vercel serverless tanpa Supabase Storage: blokir di production kecuali opt-in eksplisit
   if (process.env.VERCEL === "1") {
+    if (
+      process.env.VERCEL_ENV === "production" &&
+      process.env.ALLOW_INLINE_UPLOAD_FALLBACK !== "true"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Supabase Storage belum dikonfigurasi untuk environment production (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).",
+        },
+        { status: 503 }
+      );
+    }
+
     const vercelSafeLimit = 4 * 1024 * 1024;
     if (file.size > vercelSafeLimit) {
       return NextResponse.json(

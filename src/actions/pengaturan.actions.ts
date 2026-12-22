@@ -34,6 +34,8 @@ export async function updatePengaturanAction(next: PengaturanSistem) {
     });
 
   await syncDeadlineNotifications();
+  revalidatePath("/");
+  revalidatePath("/data-pekerjaan");
   revalidatePath("/admin/pengaturan");
   revalidatePath("/dashboard");
   revalidatePath("/pekerjaan");

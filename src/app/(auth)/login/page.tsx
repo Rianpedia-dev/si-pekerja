@@ -1,9 +1,12 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { SquareLoader } from "@/components/ui/animated-loader-1";
+import { AppLogo } from "@/components/shared/app-logo";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -15,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { APP_NAME, APP_SUBTITLE } from "@/lib/brand";
 import { isOfflineBrowser, toFriendlyActionError } from "@/lib/error-utils";
 import { toast } from "sonner";
 
@@ -81,23 +85,24 @@ export default function LoginPage() {
     await performSignIn(email, password);
   };
 
-  const quickLogin = async (targetEmail: string) => {
-    setEmail(targetEmail);
-    setPassword("Password123!");
-    await performSignIn(targetEmail, "Password123!");
-  };
-
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/60 p-4">
+    <div className="relative flex min-h-screen items-center justify-center bg-muted/60 p-4 pt-16">
+      <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
+        <Link
+          href="/"
+          className="inline-flex h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <ArrowLeft className="size-4 shrink-0" />
+          <span>Kembali ke halaman publik</span>
+        </Link>
+        <ThemeToggle />
+      </div>
+
       <div className="w-full max-w-sm space-y-5">
         <div className="flex flex-col items-center gap-2 text-center">
-          <div className="flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Building2 className="size-5" />
-          </div>
-          <h1 className="text-lg font-bold tracking-tight">SIPEKERJA</h1>
-          <p className="text-xs text-muted-foreground">
-            Sistem Pencatatan &amp; Monitoring Pekerjaan
-          </p>
+          <AppLogo size="lg" />
+          <h1 className="text-lg font-bold tracking-tight">{APP_NAME}</h1>
+          <p className="text-xs text-muted-foreground">{APP_SUBTITLE}</p>
         </div>
 
         <Card>
@@ -117,7 +122,7 @@ export default function LoginPage() {
                   id="email"
                   type="email"
                   autoComplete="email"
-                  placeholder="nama@sipekerja.go.id"
+                  placeholder="nama@cahayaabadinasional.co.id"
                   className="h-10 text-base sm:h-9 sm:text-sm"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -178,7 +183,7 @@ export default function LoginPage() {
 
             <div className="border-t border-border pt-3 space-y-2">
               <p className="text-center text-[11px] text-muted-foreground">
-                Akun uji awal (seeded)
+                Akun uji awal (development)
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <Button
@@ -186,7 +191,12 @@ export default function LoginPage() {
                   variant="outline"
                   className="h-9 sm:h-8 text-xs"
                   disabled={loading}
-                  onClick={() => void quickLogin("admin@sipekerja.go.id")}
+                  onClick={() => {
+                    const demoPass = "Password123!";
+                    setEmail("admin@sipekerja.go.id");
+                    setPassword(demoPass);
+                    void performSignIn("admin@sipekerja.go.id", demoPass);
+                  }}
                 >
                   Admin
                 </Button>
@@ -195,7 +205,12 @@ export default function LoginPage() {
                   variant="outline"
                   className="h-9 sm:h-8 text-xs"
                   disabled={loading}
-                  onClick={() => void quickLogin("operator@sipekerja.go.id")}
+                  onClick={() => {
+                    const demoPass = "Password123!";
+                    setEmail("operator@sipekerja.go.id");
+                    setPassword(demoPass);
+                    void performSignIn("operator@sipekerja.go.id", demoPass);
+                  }}
                 >
                   Operator
                 </Button>

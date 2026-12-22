@@ -12,6 +12,9 @@ export const pekerjaanGambarInputSchema = z.object({
 
 export const pekerjaanInputSchema = z
   .object({
+    kategori: z
+      .enum(["PENGADAAN_BARANG_JASA", "REHAB_RENOVASI"])
+      .default("PENGADAAN_BARANG_JASA"),
     nomer: z
       .string()
       .trim()
@@ -24,9 +27,12 @@ export const pekerjaanInputSchema = z
       .max(255, "Maksimal 255 karakter"),
     instansiId: z.string().uuid("Pilih instansi yang valid"),
     perusahaanId: z.string().uuid("Pilih perusahaan yang valid"),
+    nomorSpk: z.string().trim().max(100, "Maksimal 100 karakter").nullable().optional(),
     rabNominal: z.number().min(0, "RAB tidak boleh negatif"),
     rabFileName: z.string().max(255).nullable().optional(),
     rabFileUrl: z.string().nullable().optional(),
+    dokumentasiFileName: z.string().max(255).nullable().optional(),
+    dokumentasiFileUrl: z.string().nullable().optional(),
     nilaiKontrak: z.number().min(0, "Nilai tidak boleh negatif"),
     masaMulai: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal mulai YYYY-MM-DD"),
     masaSelesai: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal selesai YYYY-MM-DD"),
@@ -78,6 +84,8 @@ export const pengaturanSchema = z
     kopJabatanPejabat: z.string().trim().max(150),
     kopNipPejabat: z.string().trim().max(100),
     prefixNomorOtomatis: z.string().trim().min(1).max(32),
+    prefixNomorPbj: z.string().trim().min(1).max(32).optional(),
+    prefixNomorRehab: z.string().trim().min(1).max(32).optional(),
   })
   .refine((d) => d.thresholdKritis < d.thresholdPeringatan, {
     message: "Threshold Kritis harus lebih kecil dari Threshold Peringatan",

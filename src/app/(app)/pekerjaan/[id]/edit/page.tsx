@@ -34,11 +34,11 @@ export default function PekerjaanEditPage() {
     );
   }
 
-  if (!canEditPekerjaan(pekerjaan)) {
+  if (!canEditPekerjaan()) {
     return (
       <AccessDenied
-        title="Tidak Diizinkan Mengedit Data Ini"
-        description="Sebagai Operator, Anda hanya dapat mengubah data pekerjaan yang Anda input sendiri. Beralih ke Admin untuk mengedit seluruh data."
+        title="Akses Edit Khusus Admin"
+        description="Akun Operator hanya dapat menginput data pekerjaan baru. Jika Anda perlu mengubah atau mengedit data ini, silakan hubungi Administrator."
       />
     );
   }

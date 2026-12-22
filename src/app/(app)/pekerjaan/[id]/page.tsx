@@ -8,11 +8,15 @@ import {
   ArrowLeft,
   Building,
   Calendar,
+  CheckCircle2,
   Download,
   FileSpreadsheet,
+  FileText,
   History,
   ImageIcon,
+  Info,
   Pencil,
+  Send,
   Trash2,
   TrendingUp,
   User,
@@ -21,7 +25,6 @@ import {
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -58,7 +61,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { DeadlineBadge, StatusBadge } from "@/components/shared/badges";
+import {
+  DeadlineBadge,
+  KategoriBadge,
+  StatusBadge,
+} from "@/components/shared/badges";
 import { useAppStore } from "@/components/providers/app-store";
 import { computeDeadlineInfo, needsAttention } from "@/lib/deadline";
 import {
@@ -85,6 +92,8 @@ export default function PekerjaanDetailPage() {
     canEditPekerjaan,
     quickUpdateProgres,
     deletePekerjaan,
+    ajukanHapus,
+    batalkanPengajuan,
   } = useAppStore();
 
   const pekerjaan = db.pekerjaan.find(
@@ -96,6 +105,9 @@ export default function PekerjaanDetailPage() {
   );
   const [openQuickUpdate, setOpenQuickUpdate] = React.useState(false);
   const [openDelete, setOpenDelete] = React.useState(false);
+  const [openAjukanHapus, setOpenAjukanHapus] = React.useState(false);
+  const [alasanHapus, setAlasanHapus] = React.useState("");
+  const [submittingHapus, setSubmittingHapus] = React.useState(false);
 
   const [nextBobot, setNextBobot] = React.useState(
     pekerjaan?.bobotProgres ?? 0
@@ -110,12 +122,20 @@ export default function PekerjaanDetailPage() {
     []
   );
 
-  React.useEffect(() => {
-    if (pekerjaan) {
-      setNextBobot(pekerjaan.bobotProgres);
-      setNextStatus(pekerjaan.status);
-    }
-  }, [pekerjaan]);
+  const handleLampiranClick = React.useCallback(
+    (
+      e: React.MouseEvent<HTMLAnchorElement>,
+      url: string | null | undefined
+    ) => {
+      if (!url || url.startsWith("#")) {
+        e.preventDefault();
+        toast.info(
+          "Ini file contoh (data demo). Unggah file asli untuk mengunduh."
+        );
+      }
+    },
+    []
+  );
 
   const handleDownloadImage = React.useCallback(async (img: PekerjaanGambar) => {
     const downloadName = img.fileName?.trim() || `dokumentasi-${img.id}`;
@@ -171,7 +191,14 @@ export default function PekerjaanDetailPage() {
   }
 
   const isAdmin = currentUser?.role === "admin";
-  const editable = canEditPekerjaan(pekerjaan);
+  const isOwner = currentUser?.id === pekerjaan.createdBy;
+  const editable = canEditPekerjaan();
+  const pendingPengajuan = (db.pengajuan ?? []).find(
+    (item) => item.pekerjaanId === pekerjaan.id && item.status === "MENUNGGU"
+  );
+  const lastRejected = [...(db.pengajuan ?? [])]
+    .filter((item) => item.pekerjaanId === pekerjaan.id && item.status === "DITOLAK")
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   const deadline = computeDeadlineInfo(
     pekerjaan.masaMulai,
     pekerjaan.masaSelesai,
@@ -209,10 +236,10 @@ export default function PekerjaanDetailPage() {
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Header aksi */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
           variant="outline"
-          className="h-9 md:h-8 px-2.5 text-xs"
+          className="h-9 md:h-8 px-2.5 text-xs shrink-0"
           render={<Link href="/pekerjaan" />}
         >
           <ArrowLeft className="size-4 mr-1" />
@@ -225,10 +252,16 @@ export default function PekerjaanDetailPage() {
               <Button
                 variant="outline"
                 className="h-9 md:h-8 px-2.5 text-xs"
-                onClick={() => setOpenQuickUpdate(true)}
+                onClick={() => {
+                  setNextBobot(pekerjaan.bobotProgres);
+                  setNextStatus(pekerjaan.status);
+                  setCatatan("");
+                  setOpenQuickUpdate(true);
+                }}
               >
                 <TrendingUp className="size-3.5 mr-1.5" />
-                <span>Update Bobot</span>
+                <span className="sm:hidden">Bobot</span>
+                <span className="hidden sm:inline">Update Bobot</span>
               </Button>
               <Button
                 className="h-9 md:h-8 px-2.5 text-xs"
@@ -251,8 +284,98 @@ export default function PekerjaanDetailPage() {
               <span className="hidden md:inline">Hapus</span>
             </Button>
           )}
+          {isOwner && !isAdmin && !pendingPengajuan && (
+            <>
+              <Button
+                className="h-9 md:h-8 px-2.5 text-xs"
+                render={<Link href={`/pekerjaan/${pekerjaan.id}/ajukan`} />}
+              >
+                <Send className="size-3.5 mr-1" />
+                <span className="hidden sm:inline">Ajukan Perubahan</span>
+                <span className="sm:hidden">Ajukan</span>
+              </Button>
+              <Button
+                variant="outline"
+                className="h-9 md:h-8 px-2.5 text-xs text-rose-700"
+                onClick={() => {
+                  setAlasanHapus("");
+                  setOpenAjukanHapus(true);
+                }}
+              >
+                <Trash2 className="size-3.5 mr-1" />
+                <span className="hidden sm:inline">Ajukan Hapus</span>
+                <span className="sm:hidden">Hapus</span>
+              </Button>
+            </>
+          )}
         </div>
       </div>
+
+      {isAdmin && pendingPengajuan && (
+        <Alert className="border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100">
+          <Info className="size-4" />
+          <AlertTitle className="text-xs font-semibold">
+            Ada pengajuan perubahan dari {getUserName(pendingPengajuan.diajukanOleh)}
+          </AlertTitle>
+          <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span>Data asli belum berubah. Tinjau perbandingan sebelum menyetujui.</span>
+            <Button
+              size="sm"
+              className="h-7 text-xs"
+              render={<Link href={`/pengajuan/${pendingPengajuan.id}`} />}
+            >
+              Tinjau Sekarang
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {isOwner && !isAdmin && pendingPengajuan && (
+        <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          <Info className="size-4" />
+          <AlertTitle className="text-xs font-semibold">
+            Anda memiliki pengajuan perubahan yang sedang menunggu persetujuan Admin.
+          </AlertTitle>
+          <AlertDescription className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 bg-background text-xs"
+              render={<Link href={`/pengajuan/${pendingPengajuan.id}`} />}
+            >
+              Lihat Pengajuan
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 bg-background text-xs"
+              onClick={() => {
+                void batalkanPengajuan(pendingPengajuan.id).then((res) => {
+                  if (!res.ok) {
+                    toast.error(res.error ?? "Gagal membatalkan pengajuan.");
+                    return;
+                  }
+                  toast.success("Pengajuan dibatalkan.");
+                });
+              }}
+            >
+              Batalkan
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {isOwner && !isAdmin && !pendingPengajuan && lastRejected && (
+        <Alert className="border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100">
+          <Info className="size-4" />
+          <AlertTitle className="text-xs font-semibold">
+            Pengajuan terakhir ditolak
+          </AlertTitle>
+          <AlertDescription className="text-xs">
+            {lastRejected.catatanAdmin?.trim() || "Admin menolak tanpa catatan tambahan."}
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Alert Peringatan Masa jika Mendesak/Terlambat */}
       {needsAttention(deadline.level) && (
@@ -285,6 +408,7 @@ export default function PekerjaanDetailPage() {
                 <Badge variant="outline" className="font-mono text-xs">
                   {pekerjaan.nomer}
                 </Badge>
+                <KategoriBadge kategori={pekerjaan.kategori} />
                 <StatusBadge status={pekerjaan.status} />
                 <DeadlineBadge info={deadline} showFull />
               </div>
@@ -298,7 +422,8 @@ export default function PekerjaanDetailPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <User className="size-3.5" />
-                  Diinput oleh: {getUserName(pekerjaan.createdBy)}
+                  Diinput oleh {getUserName(pekerjaan.createdBy)} •{" "}
+                  {formatTanggalWaktuID(pekerjaan.createdAt)}
                 </span>
               </div>
             </div>
@@ -337,6 +462,18 @@ export default function PekerjaanDetailPage() {
                 <p className="text-sm font-semibold">
                   {getPerusahaanName(pekerjaan.perusahaanId)}
                 </p>
+                <div className="pt-0.5">
+                  {pekerjaan.nomorSpk?.trim() ? (
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <CheckCircle2 className="size-3 shrink-0" />
+                      <span className="truncate">SPK: {pekerjaan.nomorSpk}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                      Belum ada Nomor SPK
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="space-y-1 rounded-lg border border-border p-3">
                 <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
@@ -351,21 +488,35 @@ export default function PekerjaanDetailPage() {
                 </p>
               </div>
               <div className="space-y-1 rounded-lg border border-border p-3">
-                <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
-                  <Wallet className="size-3" /> RAB
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
+                    <Wallet className="size-3" /> RAB
+                  </p>
+                  {pekerjaan.rabFileUrl ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <CheckCircle2 className="size-3" />
+                      Sudah Diunggah
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                      Belum Diunggah
+                    </span>
+                  )}
+                </div>
                 <p className="text-base font-bold tabular-nums">
                   {formatRupiah(pekerjaan.rabNominal)}
                 </p>
                 {pekerjaan.rabFileName && pekerjaan.rabFileUrl ? (
                   <a
                     href={pekerjaan.rabFileUrl}
-                    target="_blank"
+                    download={pekerjaan.rabFileName}
+                    target={pekerjaan.rabFileUrl.startsWith("#") ? undefined : "_blank"}
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                    onClick={(e) => handleLampiranClick(e, pekerjaan.rabFileUrl)}
+                    className="inline-flex max-w-full items-center gap-1 text-xs font-medium text-primary hover:underline"
                   >
-                    <FileSpreadsheet className="size-3.5" />
-                    {pekerjaan.rabFileName}
+                    <FileSpreadsheet className="size-3.5 shrink-0" />
+                    <span className="truncate">{pekerjaan.rabFileName}</span>
                   </a>
                 ) : (
                   <p className="text-[11px] text-muted-foreground">
@@ -393,6 +544,46 @@ export default function PekerjaanDetailPage() {
                     : `Efisiensi ${formatRupiah(Math.abs(selisihRab))} (${formatPersen(rasioRab)} dari RAB)`}
                 </p>
               </div>
+              <div className="space-y-1.5 rounded-lg border border-border p-3 sm:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
+                    <FileText className="size-3" /> Lampiran Dokumentasi
+                  </p>
+                  {pekerjaan.dokumentasiFileUrl ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <CheckCircle2 className="size-3" />
+                      Lengkap
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                      Belum Ada
+                    </span>
+                  )}
+                </div>
+                {pekerjaan.dokumentasiFileName && pekerjaan.dokumentasiFileUrl ? (
+                  <a
+                    href={pekerjaan.dokumentasiFileUrl}
+                    download={pekerjaan.dokumentasiFileName}
+                    target={
+                      pekerjaan.dokumentasiFileUrl.startsWith("#")
+                        ? undefined
+                        : "_blank"
+                    }
+                    rel="noreferrer"
+                    onClick={(e) =>
+                      handleLampiranClick(e, pekerjaan.dokumentasiFileUrl)
+                    }
+                    className="inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                  >
+                    <Download className="size-3.5 shrink-0" />
+                    <span className="truncate">{pekerjaan.dokumentasiFileName}</span>
+                  </a>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Belum ada file dokumentasi tambahan (BAST / Berita Acara / Laporan).
+                  </p>
+                )}
+              </div>
               <div className="space-y-1 rounded-lg border border-border p-3 sm:col-span-2">
                 <p className="text-[11px] text-muted-foreground">
                   Keterangan Tambahan
@@ -404,11 +595,11 @@ export default function PekerjaanDetailPage() {
             </CardContent>
           </Card>
 
-          {/* Galeri Dokumentasi Foto */}
+          {/* Galeri Gambar */}
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">
-                Dokumentasi ({pekerjaan.gambar.length})
+                Gambar ({pekerjaan.gambar.length})
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -640,6 +831,63 @@ export default function PekerjaanDetailPage() {
               Batal
             </Button>
             <Button onClick={() => void handleQuickSave()}>Simpan Progres</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={openAjukanHapus} onOpenChange={setOpenAjukanHapus}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Ajukan Hapus</DialogTitle>
+            <DialogDescription>
+              Data <strong>{pekerjaan.nomer}</strong> belum dihapus. Admin meninjau alasan Anda terlebih dahulu.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="alasanHapus">Alasan Hapus</Label>
+            <Textarea
+              id="alasanHapus"
+              rows={4}
+              value={alasanHapus}
+              onChange={(event) => setAlasanHapus(event.target.value)}
+              placeholder="Jelaskan mengapa data ini perlu dihapus"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpenAjukanHapus(false)}
+              disabled={submittingHapus}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={submittingHapus}
+              onClick={() => {
+                const alasan = alasanHapus.trim();
+                if (alasan.length < 5) {
+                  toast.error("Alasan hapus wajib diisi (min. 5 karakter).");
+                  return;
+                }
+                setSubmittingHapus(true);
+                void ajukanHapus(pekerjaan.id, alasan)
+                  .then((res) => {
+                    if (!res.ok || !res.data) {
+                      toast.error(res.error ?? "Gagal mengirim pengajuan hapus.");
+                      return;
+                    }
+                    toast.success("Pengajuan hapus terkirim.");
+                    setOpenAjukanHapus(false);
+                    router.push(`/pengajuan/${res.data.id}`);
+                  })
+                  .finally(() => setSubmittingHapus(false));
+              }}
+            >
+              Kirim Pengajuan Hapus
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

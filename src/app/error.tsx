@@ -11,15 +11,10 @@ export default function RootSegmentError({
   error: unknown;
   retry: () => void;
 }) {
-  const [mode, setMode] = React.useState<"offline" | "maintenance">("maintenance");
+  const mode = isLikelyNetworkError(error) ? "offline" : "maintenance";
 
   React.useEffect(() => {
     console.error("[RootSegmentError]", error);
-    if (isLikelyNetworkError(error)) {
-      setMode("offline");
-    } else {
-      setMode("maintenance");
-    }
   }, [error]);
 
   const digest =
@@ -33,7 +28,7 @@ export default function RootSegmentError({
       digest={digest || undefined}
       onRetry={() => retry()}
       fullScreen
-      homeHref="/dashboard"
+      homeHref="/"
     />
   );
 }

@@ -6,6 +6,14 @@ import { db } from "@/db";
 import { instansi, pekerjaan, perusahaan } from "@/db/schema";
 import { requireAdminSession, requireServerSession } from "@/lib/auth-server";
 
+function revalidateMasterSurfaces() {
+  revalidatePath("/");
+  revalidatePath("/data-pekerjaan");
+  revalidatePath("/admin/pengaturan");
+  revalidatePath("/pekerjaan");
+  revalidatePath("/dashboard");
+}
+
 export async function createInstansiAction(nama: string, kode: string) {
   await requireServerSession();
   const cleanNama = nama.trim();
@@ -30,9 +38,7 @@ export async function createInstansiAction(nama: string, kode: string) {
     .values({ nama: cleanNama, kode: cleanKode })
     .returning();
 
-  revalidatePath("/admin/pengaturan");
-  revalidatePath("/pekerjaan");
-  revalidatePath("/dashboard");
+  revalidateMasterSurfaces();
 
   return {
     ok: true as const,
@@ -62,7 +68,7 @@ export async function deleteInstansiAction(id: string) {
   }
 
   await db.delete(instansi).where(eq(instansi.id, id));
-  revalidatePath("/admin/pengaturan");
+  revalidateMasterSurfaces();
   return { ok: true as const };
 }
 
@@ -97,8 +103,7 @@ export async function createPerusahaanAction(
     })
     .returning();
 
-  revalidatePath("/admin/pengaturan");
-  revalidatePath("/pekerjaan");
+  revalidateMasterSurfaces();
 
   return {
     ok: true as const,
@@ -129,6 +134,6 @@ export async function deletePerusahaanAction(id: string) {
   }
 
   await db.delete(perusahaan).where(eq(perusahaan.id, id));
-  revalidatePath("/admin/pengaturan");
+  revalidateMasterSurfaces();
   return { ok: true as const };
 }

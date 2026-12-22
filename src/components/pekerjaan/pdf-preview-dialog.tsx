@@ -11,11 +11,14 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useAppStore } from "@/components/providers/app-store";
+import { AppLogo } from "@/components/shared/app-logo";
+import { APP_TITLE } from "@/lib/brand";
 import {
   formatPersen,
   formatRupiah,
   formatTanggalID,
   formatTanggalPanjangID,
+  KATEGORI_META,
   STATUS_META,
 } from "@/lib/format";
 import { computeDeadlineInfo } from "@/lib/deadline";
@@ -43,10 +46,14 @@ export function PdfPreviewDialog({
     rows.length > 0
       ? rows.reduce((s, r) => s + r.bobotProgres, 0) / rows.length
       : 0;
-  const [todayStr, setTodayStr] = React.useState("-");
-  React.useEffect(() => {
-    setTodayStr(formatTanggalPanjangID(new Date().toISOString().slice(0, 10)));
-  }, [open]);
+  const mounted = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  const todayStr = mounted
+    ? formatTanggalPanjangID(new Date().toISOString().slice(0, 10))
+    : "-";
 
   const handlePrint = () => {
     window.print();
@@ -98,16 +105,20 @@ export function PdfPreviewDialog({
         <div className="flex-1 overflow-auto touch-pan-x bg-muted/40 p-3 sm:p-6">
           <div className="print-container mx-auto min-w-[820px] rounded-lg border border-border bg-white p-8 text-slate-900 shadow-sm">
             {/* Kop Laporan */}
-            <div className="border-b-2 border-slate-900 pb-3 text-center">
-              <p className="text-xs font-semibold tracking-widest text-slate-600 uppercase">
-                {pengaturan.kopNamaInstansi}
-              </p>
-              <h2 className="mt-1 text-lg font-bold text-slate-900">
-                {pengaturan.kopSubjudul}
-              </h2>
-              <p className="mt-0.5 text-[11px] text-slate-600">
-                {pengaturan.kopAlamat}
-              </p>
+            <div className="flex items-center gap-3 border-b-2 border-slate-900 pb-3">
+              <AppLogo size="lg" className="size-12 shrink-0 ring-slate-200" />
+              <div className="flex-1 text-center">
+                <p className="text-xs font-semibold tracking-widest text-slate-600 uppercase">
+                  {pengaturan.kopNamaInstansi}
+                </p>
+                <h2 className="mt-1 text-lg font-bold text-slate-900">
+                  {pengaturan.kopSubjudul}
+                </h2>
+                <p className="mt-0.5 text-[11px] text-slate-600">
+                  {pengaturan.kopAlamat}
+                </p>
+              </div>
+              <div className="w-12 shrink-0" />
             </div>
 
             {/* Metadata & Filter */}
@@ -158,24 +169,26 @@ export function PdfPreviewDialog({
             <table className="mt-4 w-full border-collapse text-[10.5px]">
               <thead>
                 <tr className="bg-slate-900 text-white">
-                  <th className="border border-slate-700 px-1.5 py-2 text-center w-7">No</th>
-                  <th className="border border-slate-700 px-1.5 py-2 text-left">Nomer</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center w-7">Urut</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-left">No</th>
                   <th className="border border-slate-700 px-2 py-2 text-left">Nama Pekerjaan</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-left">Instansi</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-center">Gambar</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-right">RAB</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-left">Perusahaan</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-left">No. SPK</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-right">Nilai</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-center">Masa</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-right">Bobot</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-center">Status</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center">Dokumentasi</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={11}
+                      colSpan={13}
                       className="border border-slate-300 py-6 text-center text-slate-500"
                     >
                       Tidak ada data untuk dicetak.
@@ -206,7 +219,10 @@ export function PdfPreviewDialog({
                           {idx + 1}
                         </td>
                         <td className="border border-slate-300 px-1.5 py-1.5 font-mono text-[9.5px] whitespace-nowrap">
-                          {p.nomer}
+                          <div>{p.nomer}</div>
+                          <div className="font-sans text-[8.5px] text-slate-500">
+                            {KATEGORI_META[p.kategori].shortLabel}
+                          </div>
                         </td>
                         <td className="border border-slate-300 px-2 py-1.5 font-medium">
                           {p.namaPekerjaan}
@@ -218,10 +234,16 @@ export function PdfPreviewDialog({
                           {p.gambar.length > 0 ? `${p.gambar.length} foto` : "-"}
                         </td>
                         <td className="border border-slate-300 px-1.5 py-1.5 text-right whitespace-nowrap">
-                          {formatRupiah(p.rabNominal)}
+                          {formatRupiah(p.rabNominal)}{" "}
+                          <span className={p.rabFileUrl ? "text-emerald-700 font-bold" : "text-slate-400"}>
+                            ({p.rabFileUrl ? "✓" : "–"})
+                          </span>
                         </td>
                         <td className="border border-slate-300 px-1.5 py-1.5">
                           {getPerusahaanName(p.perusahaanId)}
+                        </td>
+                        <td className="border border-slate-300 px-1.5 py-1.5 font-mono text-[9.5px] whitespace-nowrap">
+                          {p.nomorSpk?.trim() || "—"}
                         </td>
                         <td className="border border-slate-300 px-1.5 py-1.5 text-right whitespace-nowrap">
                           {formatRupiah(p.nilaiKontrak)}
@@ -246,6 +268,9 @@ export function PdfPreviewDialog({
                         <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
                           {STATUS_META[p.status].label}
                         </td>
+                        <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
+                          {p.dokumentasiFileUrl ? "✓ Lengkap" : "Belum"}
+                        </td>
                       </tr>
                     );
                   })
@@ -263,6 +288,7 @@ export function PdfPreviewDialog({
                     {formatRupiah(totalRab)}
                   </td>
                   <td className="border border-slate-400 px-1.5 py-2" />
+                  <td className="border border-slate-400 px-1.5 py-2" />
                   <td className="border border-slate-400 px-1.5 py-2 text-right whitespace-nowrap">
                     {formatRupiah(totalNilai)}
                   </td>
@@ -272,6 +298,7 @@ export function PdfPreviewDialog({
                   <td className="border border-slate-400 px-1.5 py-2 text-right">
                     {formatPersen(avgBobot)}
                   </td>
+                  <td className="border border-slate-400 px-1.5 py-2" />
                   <td className="border border-slate-400 px-1.5 py-2" />
                 </tr>
               </tfoot>
@@ -292,6 +319,10 @@ export function PdfPreviewDialog({
                   NIP. {pengaturan.kopNipPejabat}
                 </p>
               </div>
+            </div>
+            {/* Footer Branding */}
+            <div className="mt-6 border-t border-slate-200 pt-2 text-[10px] text-slate-500">
+              {APP_TITLE}
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/components/providers/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { NetworkStatusBanner } from "@/components/layout/network-status-banner";
+import { APP_TITLE } from "@/lib/brand";
 import "./globals.css";
 
 const inter = Inter({
@@ -22,7 +23,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SIPEKERJA — Sistem Pencatatan & Monitoring Pekerjaan",
+  title: APP_TITLE,
   description:
     "Web app pencatatan pekerjaan, monitoring bobot progres, notifikasi masa pelaksanaan, dan pelaporan Excel/PDF.",
 };

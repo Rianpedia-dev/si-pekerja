@@ -3,16 +3,19 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useForm, Controller } from "react-hook-form";
+import { useForm, Controller, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
   AlertTriangle,
   ArrowLeft,
+  CheckCircle2,
   FileSpreadsheet,
+  FileText,
   ImagePlus,
   Plus,
   Save,
+  Send,
   Sparkles,
   Trash2,
   Upload,
@@ -44,22 +47,30 @@ import { useAppStore } from "@/components/providers/app-store";
 import { isOfflineBrowser, toFriendlyActionError } from "@/lib/error-utils";
 import { DeadlineBadge } from "@/components/shared/badges";
 import { computeDeadlineInfo, toISODate } from "@/lib/deadline";
+import { diffPekerjaan, pekerjaanToInput } from "@/lib/diff-pekerjaan";
 import {
   formatAngkaID,
   formatRupiah,
+  KATEGORI_META,
   parseAngkaID,
   STATUS_META,
   STATUS_OPTIONS,
 } from "@/lib/format";
-import type { Pekerjaan, PekerjaanGambar, PekerjaanStatus } from "@/types/domain";
+import type {
+  Pekerjaan,
+  PekerjaanGambar,
+  PekerjaanKategori,
+  PekerjaanStatus,
+} from "@/types/domain";
 import { toast } from "sonner";
 
 const pekerjaanSchema = z
   .object({
+    kategori: z.enum(["PENGADAAN_BARANG_JASA", "REHAB_RENOVASI"]),
     nomer: z
       .string()
       .trim()
-      .min(2, "Nomer wajib diisi (min. 2 karakter)")
+      .min(2, "No wajib diisi (min. 2 karakter)")
       .max(64, "Maksimal 64 karakter"),
     namaPekerjaan: z
       .string()
@@ -68,6 +79,7 @@ const pekerjaanSchema = z
       .max(255, "Maksimal 255 karakter"),
     instansiId: z.string().min(1, "Pilih instansi terkait"),
     perusahaanId: z.string().min(1, "Pilih perusahaan pelaksana"),
+    nomorSpk: z.string().trim().max(100, "Maksimal 100 karakter").optional(),
     rabNominal: z.number().min(0, "RAB tidak boleh negatif"),
     nilaiKontrak: z.number().min(0, "Nilai tidak boleh negatif"),
     masaMulai: z.string().min(1, "Tanggal mulai wajib diisi"),
@@ -94,17 +106,23 @@ const pekerjaanSchema = z
 type PekerjaanFormValues = z.infer<typeof pekerjaanSchema>;
 
 interface PekerjaanFormProps {
-  mode: "create" | "edit";
+  mode: "create" | "edit" | "request_change";
   initialData?: Pekerjaan;
+  initialKategori?: PekerjaanKategori;
 }
 
-export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
+export function PekerjaanForm({
+  mode,
+  initialData,
+  initialKategori = "PENGADAAN_BARANG_JASA",
+}: PekerjaanFormProps) {
   const router = useRouter();
   const {
     db,
     currentUser,
     addPekerjaan,
     updatePekerjaan,
+    ajukanPerubahan,
     generateNextNomor,
     addInstansi,
     addPerusahaan,
@@ -114,7 +132,17 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
     Omit<PekerjaanGambar, "pekerjaanId">[]
   >(() =>
     initialData
-      ? initialData.gambar.map(({ pekerjaanId: _p, ...rest }) => rest)
+      ? initialData.gambar.map((g) => ({
+          id: g.id,
+          fileUrl: g.fileUrl,
+          fileName: g.fileName,
+          mimeType: g.mimeType,
+          fileSize: g.fileSize,
+          caption: g.caption,
+          urutan: g.urutan,
+          uploadedBy: g.uploadedBy,
+          createdAt: g.createdAt,
+        }))
       : []
   );
 
@@ -124,10 +152,18 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
   const [rabFileUrl, setRabFileUrl] = React.useState<string | null>(
     initialData?.rabFileUrl ?? null
   );
+  const [dokumentasiFileName, setDokumentasiFileName] = React.useState<
+    string | null
+  >(initialData?.dokumentasiFileName ?? null);
+  const [dokumentasiFileUrl, setDokumentasiFileUrl] = React.useState<
+    string | null
+  >(initialData?.dokumentasiFileUrl ?? null);
 
+  const [alasanPengajuan, setAlasanPengajuan] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [uploadingImage, setUploadingImage] = React.useState(false);
   const [uploadingRab, setUploadingRab] = React.useState(false);
+  const [uploadingDokumentasi, setUploadingDokumentasi] = React.useState(false);
 
   const instansiItems = React.useMemo(
     () => db.instansi.map((ins) => ({ value: ins.id, label: ins.nama })),
@@ -152,26 +188,24 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
   const [newPerusahaanKontak, setNewPerusahaanKontak] = React.useState("");
   const [newPerusahaanAlamat, setNewPerusahaanAlamat] = React.useState("");
 
-  const [defaultDates, setDefaultDates] = React.useState({
-    today: "2026-12-19",
-    nextMonth: "2027-01-18",
-  });
-  React.useEffect(() => {
+  const [defaultDates] = React.useState(() => {
     const now = Date.now();
-    setDefaultDates({
+    return {
       today: toISODate(new Date(now)),
       nextMonth: toISODate(new Date(now + 30 * 24 * 60 * 60 * 1000)),
-    });
-  }, []);
+    };
+  });
   const { today, nextMonth } = defaultDates;
 
   const form = useForm<PekerjaanFormValues>({
     resolver: zodResolver(pekerjaanSchema),
     defaultValues: {
+      kategori: initialData?.kategori ?? initialKategori,
       nomer: initialData?.nomer ?? "",
       namaPekerjaan: initialData?.namaPekerjaan ?? "",
       instansiId: initialData?.instansiId ?? db.instansi[0]?.id ?? "",
       perusahaanId: initialData?.perusahaanId ?? db.perusahaan[0]?.id ?? "",
+      nomorSpk: initialData?.nomorSpk ?? "",
       rabNominal: initialData?.rabNominal ?? 0,
       nilaiKontrak: initialData?.nilaiKontrak ?? 0,
       masaMulai: initialData?.masaMulai ?? today,
@@ -183,18 +217,31 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
     },
   });
 
-  const watched = form.watch();
-  const draftKey = `sipekerja_form_draft_${mode}_${initialData?.id ?? "new"}`;
-  const [hasSavedDraft, setHasSavedDraft] = React.useState(false);
-
-  React.useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(draftKey);
-      if (raw) setHasSavedDraft(true);
-    } catch {
-      // ignore
-    }
-  }, [draftKey]);
+  const watched = useWatch({
+    control: form.control,
+  }) as PekerjaanFormValues;
+  const activeKategori: PekerjaanKategori =
+    watched.kategori ?? initialData?.kategori ?? initialKategori;
+  const kategoriMeta = KATEGORI_META[activeKategori];
+  const draftKey = `sipekerja_form_draft_${mode}_${initialData?.id ?? activeKategori}`;
+  const hasSavedDraft = React.useSyncExternalStore(
+    React.useCallback((onStoreChange: () => void) => {
+      window.addEventListener("storage", onStoreChange);
+      window.addEventListener("sipekerja-draft", onStoreChange);
+      return () => {
+        window.removeEventListener("storage", onStoreChange);
+        window.removeEventListener("sipekerja-draft", onStoreChange);
+      };
+    }, []),
+    () => {
+      try {
+        return Boolean(window.localStorage.getItem(draftKey));
+      } catch {
+        return false;
+      }
+    },
+    () => false
+  );
 
   const saveDraftLocally = React.useCallback(
     (values: PekerjaanFormValues) => {
@@ -205,21 +252,31 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             values,
             rabFileName,
             rabFileUrl,
+            dokumentasiFileName,
+            dokumentasiFileUrl,
             gambarList,
             savedAt: new Date().toISOString(),
           })
         );
+        window.dispatchEvent(new Event("sipekerja-draft"));
       } catch {
         // ignore quota errors
       }
     },
-    [draftKey, rabFileName, rabFileUrl, gambarList]
+    [
+      draftKey,
+      rabFileName,
+      rabFileUrl,
+      dokumentasiFileName,
+      dokumentasiFileUrl,
+      gambarList,
+    ]
   );
 
   const clearDraftLocally = React.useCallback(() => {
     try {
       window.localStorage.removeItem(draftKey);
-      setHasSavedDraft(false);
+      window.dispatchEvent(new Event("sipekerja-draft"));
     } catch {
       // ignore
     }
@@ -233,6 +290,8 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
         values?: PekerjaanFormValues;
         rabFileName?: string | null;
         rabFileUrl?: string | null;
+        dokumentasiFileName?: string | null;
+        dokumentasiFileUrl?: string | null;
         gambarList?: Omit<PekerjaanGambar, "pekerjaanId">[];
       };
       if (parsed.values) {
@@ -240,8 +299,14 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
       }
       if (parsed.rabFileName !== undefined) setRabFileName(parsed.rabFileName);
       if (parsed.rabFileUrl !== undefined) setRabFileUrl(parsed.rabFileUrl);
+      if (parsed.dokumentasiFileName !== undefined) {
+        setDokumentasiFileName(parsed.dokumentasiFileName);
+      }
+      if (parsed.dokumentasiFileUrl !== undefined) {
+        setDokumentasiFileUrl(parsed.dokumentasiFileUrl);
+      }
       if (Array.isArray(parsed.gambarList)) setGambarList(parsed.gambarList);
-      setHasSavedDraft(false);
+      clearDraftLocally();
       toast.success("Draft formulir berhasil dipulihkan.");
     } catch {
       clearDraftLocally();
@@ -304,6 +369,44 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
     }
   };
 
+  const parseUploadResponse = async (
+    res: Response
+  ): Promise<{
+    fileUrl?: string;
+    fileName?: string;
+    mimeType?: string;
+    fileSize?: number;
+    error?: string;
+  }> => {
+    if (res.status === 413) {
+      return {
+        error:
+          "Ukuran file melebihi batas upload server (maks. 4 MB di Vercel).",
+      };
+    }
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.includes("application/json")) {
+      return {
+        error: res.ok
+          ? "Respons server tidak valid."
+          : "Gagal mengunggah file. Pastikan ukuran file maksimal 4 MB.",
+      };
+    }
+    try {
+      return (await res.json()) as {
+        fileUrl?: string;
+        fileName?: string;
+        mimeType?: string;
+        fileSize?: number;
+        error?: string;
+      };
+    } catch {
+      return {
+        error: "Gagal membaca respons unggahan dari server.",
+      };
+    }
+  };
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
@@ -331,13 +434,7 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
         fd.append("kind", "image");
 
         const res = await fetch("/api/upload", { method: "POST", body: fd });
-        const json = (await res.json()) as {
-          fileUrl?: string;
-          fileName?: string;
-          mimeType?: string;
-          fileSize?: number;
-          error?: string;
-        };
+        const json = await parseUploadResponse(res);
 
         if (!res.ok || !json.fileUrl) {
           toast.error(json.error || `Gagal mengunggah ${file.name}.`);
@@ -386,11 +483,7 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
       fd.append("file", file);
       fd.append("kind", "rab");
       const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = (await res.json()) as {
-        fileUrl?: string;
-        fileName?: string;
-        error?: string;
-      };
+      const json = await parseUploadResponse(res);
       if (!res.ok || !json.fileUrl) {
         toast.error(json.error || "Gagal mengunggah lampiran RAB.");
         return;
@@ -402,6 +495,41 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
       toast.error(toFriendlyActionError(err).error);
     } finally {
       setUploadingRab(false);
+    }
+  };
+
+  const handleDokumentasiFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (isOfflineBrowser()) {
+      toast.info(
+        "Koneksi internet terputus. Unggah file dokumentasi membutuhkan internet."
+      );
+      return;
+    }
+
+    setUploadingDokumentasi(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", "dokumentasi");
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const json = await parseUploadResponse(res);
+      if (!res.ok || !json.fileUrl) {
+        toast.error(json.error || "Gagal mengunggah lampiran dokumentasi.");
+        return;
+      }
+      setDokumentasiFileName(json.fileName ?? file.name);
+      setDokumentasiFileUrl(json.fileUrl);
+      toast.success(`Dokumentasi "${file.name}" berhasil diunggah.`);
+    } catch (err) {
+      toast.error(toFriendlyActionError(err).error);
+    } finally {
+      setUploadingDokumentasi(false);
     }
   };
 
@@ -452,9 +580,12 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
     try {
       const payload = {
         ...values,
+        nomorSpk: values.nomorSpk?.trim() || null,
         keterangan: values.keterangan ?? "",
         rabFileName,
         rabFileUrl,
+        dokumentasiFileName,
+        dokumentasiFileUrl,
         gambar: gambarList,
       };
 
@@ -474,7 +605,7 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
         clearDraftLocally();
         toast.success(`Pekerjaan "${values.namaPekerjaan}" berhasil dicatat.`);
         router.push(`/pekerjaan/${res.data.id}`);
-      } else if (initialData) {
+      } else if (mode === "edit" && initialData) {
         const res = await updatePekerjaan(initialData.id, payload);
         if (!res.ok) {
           saveDraftLocally(values);
@@ -490,6 +621,32 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
         clearDraftLocally();
         toast.success("Perubahan data pekerjaan berhasil disimpan.");
         router.push(`/pekerjaan/${initialData.id}`);
+      } else if (mode === "request_change" && initialData) {
+        const alasan = alasanPengajuan.trim();
+        if (alasan.length < 5) {
+          toast.error("Alasan perubahan wajib diisi (min. 5 karakter).");
+          return;
+        }
+        const diff = diffPekerjaan(pekerjaanToInput(initialData), payload);
+        if (!diff.hasChanges) {
+          toast.info("Belum ada perubahan yang dilakukan pada data.");
+          return;
+        }
+        const res = await ajukanPerubahan(initialData.id, payload, alasan);
+        if (!res.ok || !res.data) {
+          saveDraftLocally(values);
+          if (res.offline) {
+            toast.info(
+              "Koneksi terputus — perubahan tersimpan sementara di perangkat Anda."
+            );
+          } else {
+            toast.error(res.error ?? "Gagal mengirim pengajuan.");
+          }
+          return;
+        }
+        clearDraftLocally();
+        toast.success("Pengajuan perubahan terkirim dan menunggu persetujuan Admin.");
+        router.push(`/pengajuan/${res.data.id}`);
       }
     } finally {
       setSubmitting(false);
@@ -497,9 +654,12 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
   };
 
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 sm:space-y-5">
+    <form
+      onSubmit={form.handleSubmit(onSubmit)}
+      className="space-y-4 sm:space-y-5"
+    >
       {/* Bar aksi atas */}
-      <div className="sticky top-14 z-20 -mx-3 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:static md:mx-0 md:border-none md:bg-transparent md:px-0 md:py-0">
+      <div className="sticky top-14 z-20 -mx-3 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:-mx-4 sm:px-4 md:static md:mx-0 md:border-none md:bg-transparent md:px-0 md:py-0">
         <Button
           type="button"
           variant="outline"
@@ -507,9 +667,9 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
           render={
             <Link
               href={
-                mode === "edit" && initialData
+                (mode === "edit" || mode === "request_change") && initialData
                   ? `/pekerjaan/${initialData.id}`
-                  : "/pekerjaan"
+                  : "/pekerjaan/baru"
               }
             />
           }
@@ -530,7 +690,12 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
           <Button
             type="submit"
             className="h-9 md:h-8 px-3 text-xs"
-            disabled={submitting || uploadingImage || uploadingRab}
+            disabled={
+              submitting ||
+              uploadingImage ||
+              uploadingRab ||
+              uploadingDokumentasi
+            }
           >
             {submitting ? (
               <SquareLoader
@@ -538,10 +703,16 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
                 className="mr-2"
                 squareClassName="bg-primary-foreground"
               />
+            ) : mode === "request_change" ? (
+              <Send className="size-3.5 mr-1.5" />
             ) : (
               <Save className="size-3.5 mr-1.5" />
             )}
-            {mode === "create" ? "Simpan" : "Perbarui"}
+            {mode === "create"
+              ? "Simpan"
+              : mode === "request_change"
+                ? "Kirim Pengajuan"
+                : "Perbarui"}
           </Button>
         </div>
       </div>
@@ -578,8 +749,32 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
         </Alert>
       )}
 
+      {mode === "request_change" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-semibold">
+              Alasan Perubahan <span className="text-rose-500">*</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Textarea
+              id="alasanPengajuan"
+              rows={3}
+              value={alasanPengajuan}
+              onChange={(event) => setAlasanPengajuan(event.target.value)}
+              placeholder="cth: Revisi nilai kontrak sesuai adendum SPK & tambah foto progres terbaru"
+              maxLength={1000}
+            />
+            <p className="text-xs text-muted-foreground">
+              Data asli belum berubah sampai Admin menyetujui pengajuan ini. Minimal 5 karakter.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Form Terpadu (1 Halaman): Kiri 2/3, Kanan 1/3 */}
       <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-3">
-        {/* Kolom Kiri (2/3) */}
+        {/* Kolom Kiri (2/3): Identitas, Anggaran, Gambar, Dokumentasi & Keterangan */}
         <div className="space-y-5 lg:col-span-2">
           <Card>
             <CardHeader>
@@ -591,12 +786,12 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="nomer">
-                    Nomer <span className="text-rose-500">*</span>
+                    No <span className="text-rose-500">*</span>
                   </Label>
                   <button
                     type="button"
                     onClick={async () => {
-                      const next = await generateNextNomor();
+                      const next = await generateNextNomor(activeKategori);
                       if (next) {
                         form.setValue("nomer", next, { shouldValidate: true });
                       }
@@ -610,12 +805,39 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
                 <Input
                   id="nomer"
                   className="h-10 md:h-9 text-base md:text-sm"
-                  placeholder="cth: PKJ-2026-015"
+                  placeholder={`cth: ${kategoriMeta.defaultPrefix}001`}
                   {...form.register("nomer")}
                 />
                 {form.formState.errors.nomer && (
                   <p className="text-xs text-rose-600">
                     {form.formState.errors.nomer.message}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="nomorSpk">Nomor SPK</Label>
+                  {watched.nomorSpk?.trim() ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="size-3" />
+                      SPK terisi
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">
+                      Opsional
+                    </span>
+                  )}
+                </div>
+                <Input
+                  id="nomorSpk"
+                  className="h-10 md:h-9 text-base md:text-sm"
+                  placeholder={kategoriMeta.spkPlaceholder}
+                  {...form.register("nomorSpk")}
+                />
+                {form.formState.errors.nomorSpk && (
+                  <p className="text-xs text-rose-600">
+                    {form.formState.errors.nomorSpk.message}
                   </p>
                 )}
               </div>
@@ -627,7 +849,7 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
                 <Input
                   id="namaPekerjaan"
                   className="h-10 md:h-9 text-base md:text-sm"
-                  placeholder="cth: Rehabilitasi Gedung Aula Dinas Pendidikan"
+                  placeholder={kategoriMeta.namaPlaceholder}
                   {...form.register("namaPekerjaan")}
                 />
                 {form.formState.errors.namaPekerjaan && (
@@ -814,21 +1036,24 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
                 </Alert>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-3.5">
+              <div className="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <FileSpreadsheet className="size-5 shrink-0 text-primary" />
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-foreground">
-                      Lampiran Dokumen RAB (Opsional)
+                    <p className="text-xs font-medium text-foreground flex items-center gap-1.5 break-words">
+                      <span>Lampiran Dokumen RAB</span>
+                      {rabFileUrl && (
+                        <CheckCircle2 className="size-3.5 text-emerald-600 shrink-0" />
+                      )}
                     </p>
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {rabFileName
-                        ? `Terlampir: ${rabFileName}`
-                        : "Format PDF / XLSX (maks. 10 MB)"}
-                    </p>
+                    {rabFileName && (
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        Terlampir: {rabFileName}
+                      </p>
+                    )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center justify-end gap-2">
                   {rabFileName && (
                     <Button
                       type="button"
@@ -870,7 +1095,7 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-semibold">
-                  Dokumentasi Gambar
+                  Gambar
                 </CardTitle>
                 <span className="text-xs font-medium text-muted-foreground">
                   {gambarList.length}/10 foto
@@ -953,6 +1178,75 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
 
           <Card>
             <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
+                  <FileText className="size-4 text-primary" />
+                  Dokumentasi (Lampiran)
+                </CardTitle>
+                {dokumentasiFileUrl && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    <CheckCircle2 className="size-3.5" />
+                    Terunggah
+                  </span>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <FileText className="size-5 shrink-0 text-primary" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-foreground break-words">
+                      File Dokumentasi
+                    </p>
+                    {dokumentasiFileName && (
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        Terlampir: {dokumentasiFileName}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center justify-end gap-2">
+                  {dokumentasiFileName && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-rose-600 h-7 text-xs"
+                      onClick={() => {
+                        setDokumentasiFileName(null);
+                        setDokumentasiFileUrl(null);
+                      }}
+                    >
+                      Hapus
+                    </Button>
+                  )}
+                  <Label
+                    htmlFor="dokumentasiFile"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-muted"
+                  >
+                    {uploadingDokumentasi ? (
+                      <SquareLoader size="xs" className="mr-0.5" />
+                    ) : (
+                      <Upload className="size-3.5" />
+                    )}
+                    Pilih File
+                  </Label>
+                  <input
+                    id="dokumentasiFile"
+                    type="file"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,image/*,.heic,.heif,.avif"
+                    className="sr-only"
+                    disabled={uploadingDokumentasi}
+                    onChange={handleDokumentasiFileUpload}
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <CardTitle className="text-sm font-semibold">
                 Keterangan &amp; Catatan
               </CardTitle>
@@ -983,8 +1277,8 @@ export function PekerjaanForm({ mode, initialData }: PekerjaanFormProps) {
           </Card>
         </div>
 
-        {/* Kolom Kanan (1/3) */}
-        <div className="space-y-5">
+        {/* Kolom Kanan (1/3): Masa Pelaksanaan & Bobot/Status */}
+        <div className="space-y-5 lg:sticky lg:top-20 lg:self-start">
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">

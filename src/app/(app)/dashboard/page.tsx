@@ -49,6 +49,8 @@ import {
   formatPersen,
   formatRupiah,
   formatRupiahCompact,
+  KATEGORI_META,
+  KATEGORI_OPTIONS,
   STATUS_META,
   STATUS_OPTIONS,
 } from "@/lib/format";
@@ -57,6 +59,7 @@ import { toast } from "sonner";
 export default function DashboardPage() {
   const { db, currentUser, getInstansiName } = useAppStore();
   const [selectedYear, setSelectedYear] = React.useState<string>("ALL");
+  const [selectedKategori, setSelectedKategori] = React.useState<string>("ALL");
   const [selectedInstansi, setSelectedInstansi] = React.useState<string>("ALL");
   const [selectedStatus, setSelectedStatus] = React.useState<string>("ALL");
   const [openFilterSheet, setOpenFilterSheet] = React.useState(false);
@@ -76,6 +79,9 @@ export default function DashboardPage() {
 
   const filteredPekerjaan = React.useMemo(() => {
     return scopedPekerjaan.filter((p) => {
+      if (selectedKategori !== "ALL" && p.kategori !== selectedKategori) {
+        return false;
+      }
       if (
         selectedYear !== "ALL" &&
         !p.masaMulai.startsWith(selectedYear) &&
@@ -91,7 +97,13 @@ export default function DashboardPage() {
       }
       return true;
     });
-  }, [scopedPekerjaan, selectedYear, selectedInstansi, selectedStatus]);
+  }, [
+    scopedPekerjaan,
+    selectedKategori,
+    selectedYear,
+    selectedInstansi,
+    selectedStatus,
+  ]);
 
   const kpi = React.useMemo(() => {
     const active = filteredPekerjaan.filter((p) => p.status !== "DIBATALKAN");
@@ -151,6 +163,9 @@ export default function DashboardPage() {
   }, [filteredPekerjaan, db.pengaturan]);
 
   const filterSummary = [
+    selectedKategori === "ALL"
+      ? "Semua Kategori"
+      : KATEGORI_META[selectedKategori as keyof typeof KATEGORI_META].label,
     selectedYear === "ALL" ? "Semua Tahun" : selectedYear,
     selectedInstansi === "ALL"
       ? "Semua Instansi"
@@ -162,28 +177,48 @@ export default function DashboardPage() {
 
   const exportQuery = React.useMemo(() => {
     const params = new URLSearchParams();
+    if (selectedKategori !== "ALL") params.set("kategori", selectedKategori);
     if (selectedYear !== "ALL") params.set("year", selectedYear);
     if (selectedInstansi !== "ALL") params.set("instansiId", selectedInstansi);
     if (selectedStatus !== "ALL") params.set("status", selectedStatus);
     params.set("filterSummary", filterSummary);
     return params.toString();
-  }, [selectedYear, selectedInstansi, selectedStatus, filterSummary]);
+  }, [
+    selectedKategori,
+    selectedYear,
+    selectedInstansi,
+    selectedStatus,
+    filterSummary,
+  ]);
 
   const activeFilterCount =
+    (selectedKategori !== "ALL" ? 1 : 0) +
     (selectedYear !== "ALL" ? 1 : 0) +
     (selectedStatus !== "ALL" ? 1 : 0) +
     (selectedInstansi !== "ALL" ? 1 : 0);
   const hasFilter = activeFilterCount > 0;
 
   const resetFilters = () => {
+    setSelectedKategori("ALL");
     setSelectedYear("ALL");
     setSelectedInstansi("ALL");
     setSelectedStatus("ALL");
   };
 
+  const kategoriItems = React.useMemo(
+    () => [
+      { value: "ALL", label: "Semua" },
+      ...KATEGORI_OPTIONS.map((k) => ({
+        value: k,
+        label: KATEGORI_META[k].shortLabel,
+      })),
+    ],
+    []
+  );
+
   const yearItems = React.useMemo(
     () => [
-      { value: "ALL", label: "Tahun" },
+      { value: "ALL", label: "Semua" },
       { value: "2026", label: "2026" },
       { value: "2025", label: "2025" },
     ],
@@ -191,7 +226,7 @@ export default function DashboardPage() {
   );
   const statusItems = React.useMemo(
     () => [
-      { value: "ALL", label: "Status" },
+      { value: "ALL", label: "Semua" },
       ...STATUS_OPTIONS.map((st) => ({
         value: st,
         label: STATUS_META[st].label,
@@ -201,7 +236,7 @@ export default function DashboardPage() {
   );
   const instansiItems = React.useMemo(
     () => [
-      { value: "ALL", label: "Instansi" },
+      { value: "ALL", label: "Semua" },
       ...db.instansi.map((ins) => ({ value: ins.id, label: ins.nama })),
     ],
     [db.instansi]
@@ -210,7 +245,7 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
       {/* Filter responsif: Sheet di mobile, inline dropdown di md+ */}
-      <div className="order-2 flex items-center justify-between gap-2 md:items-end">
+      <div className="order-2 flex flex-wrap items-center justify-between gap-2 md:items-end">
         {/* Mobile Filter Sheet Trigger (< md) */}
         <Sheet open={openFilterSheet} onOpenChange={setOpenFilterSheet}>
           <SheetTrigger
@@ -238,6 +273,27 @@ export default function DashboardPage() {
             </SheetHeader>
             <div className="space-y-3 px-4">
               <div className="space-y-1.5">
+                <Label className="text-xs">Kategori</Label>
+                <Select
+                  items={kategoriItems}
+                  value={selectedKategori}
+                  onValueChange={(v) => setSelectedKategori(v ?? "ALL")}
+                >
+                  <SelectTrigger className="h-10 w-full text-sm">
+                    <SelectValue placeholder="Pilih kategori" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Semua</SelectItem>
+                    {KATEGORI_OPTIONS.map((k) => (
+                      <SelectItem key={k} value={k}>
+                        {KATEGORI_META[k].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
                 <Label className="text-xs">Tahun</Label>
                 <Select
                   items={yearItems}
@@ -248,7 +304,7 @@ export default function DashboardPage() {
                     <SelectValue placeholder="Pilih tahun" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ALL">Tahun</SelectItem>
+                    <SelectItem value="ALL">Semua</SelectItem>
                     <SelectItem value="2026">2026</SelectItem>
                     <SelectItem value="2025">2025</SelectItem>
                   </SelectContent>
@@ -266,7 +322,7 @@ export default function DashboardPage() {
                     <SelectValue placeholder="Pilih status" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ALL">Status</SelectItem>
+                    <SelectItem value="ALL">Semua</SelectItem>
                     {STATUS_OPTIONS.map((st) => (
                       <SelectItem key={st} value={st}>
                         {STATUS_META[st].label}
@@ -287,7 +343,7 @@ export default function DashboardPage() {
                     <SelectValue placeholder="Pilih instansi" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ALL">Instansi</SelectItem>
+                    <SelectItem value="ALL">Semua</SelectItem>
                     {db.instansi.map((ins) => (
                       <SelectItem key={ins.id} value={ins.id}>
                         {ins.nama}
@@ -322,6 +378,29 @@ export default function DashboardPage() {
         <div className="hidden md:flex md:flex-wrap md:items-end md:gap-2.5">
           <div className="flex flex-col gap-1">
             <span className="text-[11px] font-medium text-muted-foreground">
+              Kategori
+            </span>
+            <Select
+              items={kategoriItems}
+              value={selectedKategori}
+              onValueChange={(v) => setSelectedKategori(v ?? "ALL")}
+            >
+              <SelectTrigger className="w-[140px] h-8 text-xs bg-card">
+                <SelectValue placeholder="Pilih kategori" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Semua</SelectItem>
+                {KATEGORI_OPTIONS.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {KATEGORI_META[k].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">
               Tahun
             </span>
             <Select
@@ -333,7 +412,7 @@ export default function DashboardPage() {
                 <SelectValue placeholder="Pilih tahun" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">Tahun</SelectItem>
+                <SelectItem value="ALL">Semua</SelectItem>
                 <SelectItem value="2026">2026</SelectItem>
                 <SelectItem value="2025">2025</SelectItem>
               </SelectContent>
@@ -353,7 +432,7 @@ export default function DashboardPage() {
                 <SelectValue placeholder="Pilih status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">Status</SelectItem>
+                <SelectItem value="ALL">Semua</SelectItem>
                 {STATUS_OPTIONS.map((st) => (
                   <SelectItem key={st} value={st}>
                     {STATUS_META[st].label}
@@ -372,11 +451,11 @@ export default function DashboardPage() {
               value={selectedInstansi}
               onValueChange={(v) => setSelectedInstansi(v ?? "ALL")}
             >
-              <SelectTrigger className="w-[240px] h-8 text-xs bg-card">
+              <SelectTrigger className="w-[200px] lg:w-[240px] h-8 text-xs bg-card">
                 <SelectValue placeholder="Pilih instansi" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">Instansi</SelectItem>
+                <SelectItem value="ALL">Semua</SelectItem>
                 {db.instansi.map((ins) => (
                   <SelectItem key={ins.id} value={ins.id}>
                     {ins.nama}
@@ -413,7 +492,12 @@ export default function DashboardPage() {
               <DropdownMenuContent align="end" className="w-40">
                 <DropdownMenuItem
                   onClick={() => {
-                    window.location.href = `/api/export/excel?${exportQuery}`;
+                    const link = document.createElement("a");
+                    link.href = `/api/export/excel?${exportQuery}`;
+                    link.rel = "noopener";
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
                     toast.success("Mengunduh laporan Excel (.xlsx)…");
                   }}
                 >

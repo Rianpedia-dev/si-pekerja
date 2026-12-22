@@ -8,6 +8,27 @@
       "when": 1797685912946,
       "tag": "0000_fine_spirit",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797844400040,
+      "tag": "0001_add_nomor_spk_and_dokumentasi",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797855053648,
+      "tag": "0002_add_kategori_pekerjaan",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797860000000,
+      "tag": "0003_add_pengajuan_perubahan",
+      "breakpoints": true
     }
   ]
 }

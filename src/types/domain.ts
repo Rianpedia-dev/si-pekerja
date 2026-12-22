@@ -1,5 +1,7 @@
 export type UserRole = "admin" | "operator";
 
+export type PekerjaanKategori = "PENGADAAN_BARANG_JASA" | "REHAB_RENOVASI";
+
 export type PekerjaanStatus =
   | "DRAFT"
   | "BERJALAN"
@@ -69,13 +71,17 @@ export interface PekerjaanRiwayat {
 
 export interface Pekerjaan {
   id: string;
+  kategori: PekerjaanKategori;
   nomer: string;
   namaPekerjaan: string;
   instansiId: string;
   perusahaanId: string;
+  nomorSpk?: string | null;
   rabNominal: number;
   rabFileName?: string | null;
   rabFileUrl?: string | null;
+  dokumentasiFileName?: string | null;
+  dokumentasiFileUrl?: string | null;
   nilaiKontrak: number;
   masaMulai: string; // YYYY-MM-DD
   masaSelesai: string; // YYYY-MM-DD
@@ -114,16 +120,87 @@ export interface PengaturanSistem {
   kopJabatanPejabat: string;
   kopNipPejabat: string;
   prefixNomorOtomatis: string;
+  prefixNomorPbj?: string;
+  prefixNomorRehab?: string;
+}
+
+export type PengajuanTipe = "UBAH" | "HAPUS";
+
+export type PengajuanStatus =
+  | "MENUNGGU"
+  | "DISETUJUI"
+  | "DITOLAK"
+  | "DIBATALKAN";
+
+export type PengajuanFieldKind =
+  | "text"
+  | "money"
+  | "percent"
+  | "date"
+  | "status"
+  | "kategori"
+  | "file"
+  | "relation"
+  | "gambar";
+
+export interface PengajuanFieldDiff {
+  field: string;
+  label: string;
+  sebelum: string;
+  sesudah: string;
+  kind: PengajuanFieldKind;
+  changed: boolean;
+  sebelumUrl?: string | null;
+  sesudahUrl?: string | null;
+  gambarAdded?: number;
+  gambarRemoved?: number;
+  captionChanged?: number;
+}
+
+export interface PengajuanGambarItem {
+  id?: string;
+  fileUrl: string;
+  fileName: string;
+  caption: string;
+}
+
+export interface PengajuanGambarCaptionDiff {
+  fileUrl: string;
+  fileName: string;
+  sebelum: string;
+  sesudah: string;
+}
+
+export interface PengajuanPerubahan {
+  id: string;
+  pekerjaanId: string;
+  tipe: PengajuanTipe;
+  status: PengajuanStatus;
+  diajukanOleh: string;
+  alasanPengajuan: string;
+  dataSebelum: PekerjaanInput;
+  dataUsulan: PekerjaanInput | null;
+  daftarPerubahan: PengajuanFieldDiff[];
+  baseUpdatedAt: string;
+  ditinjauOleh: string | null;
+  catatanAdmin: string;
+  ditinjauAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PekerjaanInput {
+  kategori: PekerjaanKategori;
   nomer: string;
   namaPekerjaan: string;
   instansiId: string;
   perusahaanId: string;
+  nomorSpk?: string | null;
   rabNominal: number;
   rabFileName?: string | null;
   rabFileUrl?: string | null;
+  dokumentasiFileName?: string | null;
+  dokumentasiFileUrl?: string | null;
   nilaiKontrak: number;
   masaMulai: string;
   masaSelesai: string;
@@ -149,5 +226,6 @@ export interface DemoDatabase {
   pekerjaan: Pekerjaan[];
   riwayat: PekerjaanRiwayat[];
   notifikasi: NotifikasiMasa[];
+  pengajuan: PengajuanPerubahan[];
   pengaturan: PengaturanSistem;
 }

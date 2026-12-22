@@ -7,11 +7,13 @@ const {
   mockUserHasPermission,
   mockQueryFiltered,
   mockSyncDeadlines,
+  mockCleanupOrphans,
 } = vi.hoisted(() => ({
   mockGetServerSession: vi.fn(),
   mockUserHasPermission: vi.fn(),
   mockQueryFiltered: vi.fn(),
   mockSyncDeadlines: vi.fn(),
+  mockCleanupOrphans: vi.fn(),
 }));
 
 vi.mock("@/lib/auth-server", () => ({
@@ -29,6 +31,10 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/db-queries", () => ({
   queryFilteredPekerjaanForExport: mockQueryFiltered,
   syncDeadlineNotifications: mockSyncDeadlines,
+}));
+
+vi.mock("@/lib/storage-cleanup", () => ({
+  cleanupOrphanStorageFiles: mockCleanupOrphans,
 }));
 
 import { GET as cronGET, POST as cronPOST } from "@/app/api/cron/check-deadlines/route";
@@ -76,14 +82,20 @@ const sampleExportData = {
   rows: [
     {
       id: "pkj-1",
-      nomer: "PKJ-2026-001",
+      kategori: "REHAB_RENOVASI" as const,
+      nomer: "RHN-2026-001",
       namaPekerjaan: "Rehabilitasi Gedung",
       instansiId: "ins-1",
       instansiNama: "Dinas Pendidikan",
       perusahaanId: "per-1",
       perusahaanNama: "PT Karya Jaya",
+      nomorSpk: "SPK/001/2026",
       gambarCount: 2,
       rabNominal: 500_000_000,
+      rabFileName: "rab.pdf",
+      rabFileUrl: "/api/files/rab/rab.pdf",
+      dokumentasiFileName: "bast.pdf",
+      dokumentasiFileUrl: "/api/files/dokumentasi/bast.pdf",
       nilaiKontrak: 480_000_000,
       masaMulai: "2026-01-01",
       masaSelesai: "2026-03-01",
@@ -97,6 +109,35 @@ const sampleExportData = {
         shortLabel: "Lewat 2 hr",
       },
     },
+    {
+      id: "pkj-2",
+      kategori: "PENGADAAN_BARANG_JASA" as const,
+      nomer: "PBJ-2026-001",
+      namaPekerjaan: "Pengadaan Server",
+      instansiId: "ins-1",
+      instansiNama: "Dinas Pendidikan",
+      perusahaanId: "per-1",
+      perusahaanNama: "PT Tekno",
+      nomorSpk: "SPK/002/2026",
+      gambarCount: 0,
+      rabNominal: 200_000_000,
+      rabFileName: null,
+      rabFileUrl: null,
+      dokumentasiFileName: null,
+      dokumentasiFileUrl: null,
+      nilaiKontrak: 190_000_000,
+      masaMulai: "2026-01-01",
+      masaSelesai: "2026-06-01",
+      bobotProgres: 40,
+      status: "BERJALAN" as const,
+      deadline: {
+        sisaHari: 40,
+        durasiHari: 150,
+        level: "AMAN" as const,
+        label: "Sisa 40 hari",
+        shortLabel: "40 hr lagi",
+      },
+    },
   ],
 };
 
@@ -108,6 +149,7 @@ describe("API Export (Excel & PDF) and Cron", () => {
     mockUserHasPermission.mockResolvedValue({ success: true });
     mockQueryFiltered.mockResolvedValue(sampleExportData);
     mockSyncDeadlines.mockResolvedValue(3);
+    mockCleanupOrphans.mockResolvedValue({ scanned: 5, deleted: 2, skippedRecent: 1 });
   });
 
   describe("POST /api/cron/check-deadlines", () => {
@@ -134,9 +176,14 @@ describe("API Export (Excel & PDF) and Cron", () => {
         })
       );
       expect(valid.status).toBe(200);
-      const body = (await valid.json()) as { ok: boolean; createdNotifications: number };
+      const body = (await valid.json()) as {
+        ok: boolean;
+        createdNotifications: number;
+        cleanedStorageFiles: number;
+      };
       expect(body.ok).toBe(true);
       expect(body.createdNotifications).toBe(3);
+      expect(body.cleanedStorageFiles).toBe(2);
 
       const vercelCronGet = await cronGET(
         new NextRequest("http://localhost:3000/api/cron/check-deadlines", {
@@ -164,7 +211,7 @@ describe("API Export (Excel & PDF) and Cron", () => {
       expect(forbidden.status).toBe(403);
     });
 
-    it("generates a valid .xlsx workbook with 2 sheets and expected totals", async () => {
+    it("generates a multi-sheet .xlsx workbook separated by kategori", async () => {
       const res = await excelGET(
         new NextRequest("http://localhost:3000/api/export/excel?status=BERJALAN")
       );
@@ -176,15 +223,27 @@ describe("API Export (Excel & PDF) and Cron", () => {
       await wb.xlsx.load(buf as unknown as ArrayBuffer);
 
       expect(wb.worksheets.map((w) => w.name)).toEqual([
-        "Rekap Pekerjaan",
+        "Rekap Gabungan",
+        "Pengadaan Barang & Jasa",
+        "Rehab & Renovasi",
         "Ringkasan per Instansi",
       ]);
 
-      const sheet1 = wb.getWorksheet("Rekap Pekerjaan")!;
-      expect(sheet1.getRow(5).getCell(2).value).toBe("PKJ-2026-001");
-      expect(sheet1.getRow(5).getCell(6).value).toBe(500_000_000);
-      expect(sheet1.getRow(6).getCell(6).value).toBe(500_000_000);
-      expect(sheet1.getRow(6).getCell(8).value).toBe(480_000_000);
+      const sheet1 = wb.getWorksheet("Rekap Gabungan")!;
+      expect(sheet1.getRow(5).getCell(2).value).toBe("Rehab & Renovasi");
+      expect(sheet1.getRow(5).getCell(3).value).toBe("RHN-2026-001");
+      expect(sheet1.getRow(5).getCell(7).value).toBe(500_000_000);
+      expect(sheet1.getRow(5).getCell(8).value).toBe("Sudah");
+      expect(sheet1.getRow(5).getCell(10).value).toBe("SPK/001/2026");
+      expect(sheet1.getRow(5).getCell(18).value).toBe("Lengkap");
+      expect(sheet1.getRow(7).getCell(7).value).toBe(700_000_000);
+      expect(sheet1.getRow(7).getCell(11).value).toBe(670_000_000);
+
+      const sheetPbj = wb.getWorksheet("Pengadaan Barang & Jasa")!;
+      expect(sheetPbj.getRow(5).getCell(3).value).toBe("PBJ-2026-001");
+
+      const sheetRehab = wb.getWorksheet("Rehab & Renovasi")!;
+      expect(sheetRehab.getRow(5).getCell(3).value).toBe("RHN-2026-001");
     });
   });
 

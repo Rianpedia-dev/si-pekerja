@@ -24,9 +24,26 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatPersen, STATUS_META } from "@/lib/format";
-import type { Instansi, Pekerjaan, PekerjaanStatus } from "@/types/domain";
+import type { PekerjaanStatus } from "@/types/domain";
 import { format, parseISO, isValid } from "date-fns";
 import { id as localeId } from "date-fns/locale";
+import { cn } from "@/lib/utils";
+
+export type DashboardChartPekerjaan = {
+  status: PekerjaanStatus;
+  bobotProgres: number;
+  masaMulai: string;
+  createdAt: string;
+  namaPekerjaan: string;
+  nomer: string;
+  instansiId: string;
+};
+
+export type DashboardChartInstansi = {
+  id: string;
+  nama: string;
+  kode?: string;
+};
 
 const trafikConfig = {
   jumlah: {
@@ -42,9 +59,11 @@ const trafikConfig = {
 export function TrafikChartCard({
   pekerjaan,
   selectedYear,
+  className,
 }: {
-  pekerjaan: Pekerjaan[];
+  pekerjaan: DashboardChartPekerjaan[];
   selectedYear: string;
+  className?: string;
 }) {
   const isMobile = useIsMobile();
 
@@ -84,12 +103,12 @@ export function TrafikChartCard({
   }, [pekerjaan, selectedYear]);
 
   return (
-    <Card className="col-span-1 lg:col-span-2">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2 space-y-0">
+    <Card className={cn("col-span-1 min-w-0 lg:col-span-2", className)}>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2 space-y-0">
         <CardTitle className="text-sm font-semibold">
           Trafik &amp; Tren Bobot
         </CardTitle>
-        <div className="flex items-center gap-2.5 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground">
           <span className="flex items-center gap-1">
             <span
               className="size-2 rounded-full"
@@ -109,7 +128,7 @@ export function TrafikChartCard({
       <CardContent className="px-2 sm:px-6">
         <ChartContainer
           config={trafikConfig}
-          className="h-[210px] sm:h-[260px] w-full"
+          className="h-[200px] w-full min-w-0 sm:h-[230px] lg:h-[250px]"
         >
           <ComposedChart
             data={data}
@@ -194,7 +213,13 @@ const statusChartConfig = {
   DIBATALKAN: { label: "Dibatalkan", color: STATUS_META.DIBATALKAN.chartColor },
 } satisfies ChartConfig;
 
-export function StatusDonutCard({ pekerjaan }: { pekerjaan: Pekerjaan[] }) {
+export function StatusDonutCard({
+  pekerjaan,
+  className,
+}: {
+  pekerjaan: DashboardChartPekerjaan[];
+  className?: string;
+}) {
   const isMobile = useIsMobile();
 
   const data = React.useMemo(() => {
@@ -219,15 +244,15 @@ export function StatusDonutCard({ pekerjaan }: { pekerjaan: Pekerjaan[] }) {
   }, [pekerjaan]);
 
   return (
-    <Card className="flex flex-col">
+    <Card className={cn("flex min-w-0 flex-col", className)}>
       <CardHeader className="pb-1">
         <CardTitle className="text-sm font-semibold">Status Pekerjaan</CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-1 flex-col justify-between gap-2">
-        <div className="relative">
+      <CardContent className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+        <div className="relative min-w-0">
           <ChartContainer
             config={statusChartConfig}
-            className="h-[175px] sm:h-[190px] w-full"
+            className="h-[180px] w-full min-w-0 sm:h-[190px]"
           >
             <PieChart>
               <ChartTooltip
@@ -257,9 +282,12 @@ export function StatusDonutCard({ pekerjaan }: { pekerjaan: Pekerjaan[] }) {
           </div>
         </div>
 
-        <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-[11px]">
+        <div className="flex flex-wrap justify-center gap-x-3 gap-y-1.5 text-[11px]">
           {data.map((item) => (
-            <span key={item.status} className="inline-flex items-center gap-1.5">
+            <span
+              key={item.status}
+              className="inline-flex max-w-full items-center gap-1.5"
+            >
               <span
                 className="size-2 rounded-full"
                 style={{ backgroundColor: item.fill }}
@@ -284,9 +312,11 @@ const bobotBarConfig = {
 export function BobotProgresBarCard({
   pekerjaan,
   instansiList,
+  className,
 }: {
-  pekerjaan: Pekerjaan[];
-  instansiList: Instansi[];
+  pekerjaan: DashboardChartPekerjaan[];
+  instansiList: DashboardChartInstansi[];
+  className?: string;
 }) {
   const isMobile = useIsMobile();
   const [mode, setMode] = React.useState<"pekerjaan" | "instansi">("pekerjaan");
@@ -347,8 +377,8 @@ export function BobotProgresBarCard({
   }, [pekerjaan, instansiList, mode, isMobile]);
 
   return (
-    <Card className="col-span-1 lg:col-span-2">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2 space-y-0">
+    <Card className={cn("col-span-1 min-w-0 lg:col-span-2", className)}>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2 space-y-0">
         <CardTitle className="text-sm font-semibold">Bobot Progres</CardTitle>
         <Tabs
           value={mode}
@@ -364,15 +394,15 @@ export function BobotProgresBarCard({
           </TabsList>
         </Tabs>
       </CardHeader>
-      <CardContent className="px-2 sm:px-6">
+      <CardContent className="min-w-0 px-2 sm:px-6">
         {data.length === 0 ? (
-          <div className="flex h-[220px] items-center justify-center text-xs text-muted-foreground">
+          <div className="flex h-[200px] items-center justify-center text-xs text-muted-foreground sm:h-[230px] lg:h-[250px]">
             Tidak ada data.
           </div>
         ) : (
           <ChartContainer
             config={bobotBarConfig}
-            className="h-[230px] sm:h-[250px] w-full"
+            className="h-[200px] w-full min-w-0 sm:h-[230px] lg:h-[250px]"
           >
             <BarChart
               data={data}

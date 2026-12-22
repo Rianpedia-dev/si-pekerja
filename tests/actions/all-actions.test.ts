@@ -40,6 +40,8 @@ const {
     kopJabatanPejabat: "Kepala",
     kopNipPejabat: "123",
     prefixNomorOtomatis: "PKJ-2026-",
+    prefixNomorPbj: "PBJ-2026-",
+    prefixNomorRehab: "RHN-2026-",
   })),
   mockSelectQueue: [] as unknown[][],
   mockInsertCalls: [] as { table: unknown; values: unknown }[],
@@ -193,7 +195,7 @@ describe("Server Actions", () => {
   });
 
   describe("pekerjaan.actions", () => {
-    it("generates next sequential nomer with prefix", async () => {
+    it("generates next sequential nomer with prefix per kategori", async () => {
       mockSelectQueue.push([
         { nomer: "PKJ-2026-004" },
         { nomer: "PKJ-2026-014" },
@@ -201,11 +203,22 @@ describe("Server Actions", () => {
       ]);
       const next = await generateNextNomorAction();
       expect(next).toBe("PKJ-2026-015");
+
+      mockSelectQueue.push([{ nomer: "PBJ-2026-003" }]);
+      expect(await generateNextNomorAction("PENGADAAN_BARANG_JASA")).toBe(
+        "PBJ-2026-004"
+      );
+
+      mockSelectQueue.push([{ nomer: "RHN-2026-007" }]);
+      expect(await generateNextNomorAction("REHAB_RENOVASI")).toBe(
+        "RHN-2026-008"
+      );
     });
 
     it("rejects duplicate nomer when creating pekerjaan", async () => {
       mockSelectQueue.push([{ id: "existing-id" }]);
       const res = await createPekerjaanAction({
+        kategori: "PENGADAAN_BARANG_JASA",
         nomer: "PKJ-2026-001",
         namaPekerjaan: "Pekerjaan Uji",
         instansiId: validUuid1,
@@ -230,7 +243,8 @@ describe("Server Actions", () => {
       mockInsertReturningQueue.push([]); // insert riwayat
 
       const res = await createPekerjaanAction({
-        nomer: "PKJ-2026-099",
+        kategori: "REHAB_RENOVASI",
+        nomer: "RHN-2026-099",
         namaPekerjaan: "Pembangunan Gedung Arsip",
         instansiId: validUuid1,
         perusahaanId: validUuid2,
@@ -261,17 +275,16 @@ describe("Server Actions", () => {
       expect(mockSyncDeadlineNotifications).toHaveBeenCalledTimes(1);
     });
 
-    it("blocks operator from updating pekerjaan owned by another user", async () => {
+    it("blocks operator from updating any pekerjaan and directs them to contact Admin", async () => {
       mockRequireServerSession.mockResolvedValue(operatorSession);
-      mockSelectQueue.push([
-        { id: validUuid1, createdBy: "usr-other", bobotProgres: "10.00", status: "BERJALAN" },
-      ]);
 
       const res = await updatePekerjaanAction(validUuid1, {
+        kategori: "PENGADAAN_BARANG_JASA",
         nomer: "PKJ-2026-001",
         namaPekerjaan: "Edit Uji",
         instansiId: validUuid1,
         perusahaanId: validUuid2,
+        nomorSpk: "SPK/001/2026",
         rabNominal: 1000,
         nilaiKontrak: 1000,
         masaMulai: "2026-01-01",
@@ -283,7 +296,21 @@ describe("Server Actions", () => {
       });
 
       expect(res.ok).toBe(false);
-      if (!res.ok) expect(res.error).toContain("Anda input sendiri");
+      if (!res.ok) expect(res.error).toContain("hubungi Administrator");
+    });
+
+    it("blocks operator from quick-updating progress and directs them to contact Admin", async () => {
+      mockRequireServerSession.mockResolvedValue(operatorSession);
+
+      const res = await quickUpdateProgresAction({
+        id: validUuid1,
+        bobotBaru: 80,
+        statusBaru: "BERJALAN",
+        catatan: "Coba ubah",
+      });
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toContain("hubungi Administrator");
     });
 
     it("updates quick progress and appends riwayat", async () => {

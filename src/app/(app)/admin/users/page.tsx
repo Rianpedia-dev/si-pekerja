@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 import {
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
@@ -450,7 +449,7 @@ export default function AdminUsersPage() {
               <Label>Email</Label>
               <Input
                 type="email"
-                placeholder="siti@sipekerja.go.id"
+                placeholder="nama@cahayaabadinasional.co.id"
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
               />

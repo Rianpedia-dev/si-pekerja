@@ -1,6 +1,13 @@
 import { addDays, subDays } from "date-fns";
-import type { DemoDatabase, Pekerjaan, PekerjaanRiwayat, NotifikasiMasa } from "@/types/domain";
+import type {
+  DemoDatabase,
+  Pekerjaan,
+  PekerjaanRiwayat,
+  PengajuanPerubahan,
+  NotifikasiMasa,
+} from "@/types/domain";
 import { computeDeadlineInfo, isNotifLevel, toISODate } from "@/lib/deadline";
+import { diffPekerjaan, pekerjaanToInput } from "@/lib/diff-pekerjaan";
 import { generateSvgPlaceholder } from "@/lib/format";
 
 function daysOffset(offset: number): string {
@@ -185,13 +192,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
   const pekerjaan: Pekerjaan[] = [
     {
       id: "pkj-01",
+      kategori: "REHAB_RENOVASI",
       nomer: "PKJ-2026-001",
       namaPekerjaan: "Rehabilitasi Gedung Utama SDN 01 Harapan",
       instansiId: "ins-2",
       perusahaanId: "per-2",
+      nomorSpk: "SPK/001/DISDIK/2026",
       rabNominal: 850_000_000,
       rabFileName: "RAB-Rehab-SDN01.pdf",
       rabFileUrl: "#mock-rab-01",
+      dokumentasiFileName: "Berita-Acara-Progress-SDN01.pdf",
+      dokumentasiFileUrl: "#mock-dok-01",
       nilaiKontrak: 825_000_000,
       masaMulai: daysOffset(-120),
       masaSelesai: daysOffset(-5), // OVERDUE
@@ -232,13 +243,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-02",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-002",
       namaPekerjaan: "Peningkatan Jalan Poros Kecamatan Utara",
       instansiId: "ins-1",
       perusahaanId: "per-1",
+      nomorSpk: "SPK/002/DPUPR/2026",
       rabNominal: 2_450_000_000,
       rabFileName: "RAB-Jalan-Utara.xlsx",
       rabFileUrl: "#mock-rab-02",
+      dokumentasiFileName: "Laporan-Uji-Hotmix-Utara.pdf",
+      dokumentasiFileUrl: "#mock-dok-02",
       nilaiKontrak: 2_390_000_000,
       masaMulai: daysOffset(-95),
       masaSelesai: daysOffset(2), // H-3 KRITIS
@@ -267,13 +282,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-03",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-003",
       namaPekerjaan: "Pengembangan Portal Layanan Satu Data Daerah",
       instansiId: "ins-5",
       perusahaanId: "per-4",
+      nomorSpk: "SPK/003/DISKOM/2026",
       rabNominal: 680_000_000,
       rabFileName: "RAB-Portal-SatuData.pdf",
       rabFileUrl: "#mock-rab-03",
+      dokumentasiFileName: "Dokumen-UAT-SatuData.pdf",
+      dokumentasiFileUrl: "#mock-dok-03",
       nilaiKontrak: 645_000_000,
       masaMulai: daysOffset(-75),
       masaSelesai: daysOffset(5), // H-7 MENDEKATI
@@ -302,13 +321,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-04",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-004",
       namaPekerjaan: "Pengadaan Alat Laboratorium Puskesmas Melati",
       instansiId: "ins-3",
       perusahaanId: "per-5",
+      nomorSpk: "SPK/004/DINKES/2026",
       rabNominal: 520_000_000,
       rabFileName: "RAB-Alkes-Melati.pdf",
       rabFileUrl: "#mock-rab-04",
+      dokumentasiFileName: "BAST-Alkes-Melati.pdf",
+      dokumentasiFileUrl: "#mock-dok-04",
       nilaiKontrak: 508_500_000,
       masaMulai: daysOffset(-40),
       masaSelesai: daysOffset(0), // H-0 HARI INI
@@ -337,13 +360,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-05",
+      kategori: "REHAB_RENOVASI",
       nomer: "PKJ-2026-005",
       namaPekerjaan: "Pembangunan Drainase Kawasan Pasar Baru",
       instansiId: "ins-1",
       perusahaanId: "per-6",
+      nomorSpk: "SPK/005/DPUPR/2026",
       rabNominal: 1_150_000_000,
       rabFileName: null,
       rabFileUrl: null,
+      dokumentasiFileName: null,
+      dokumentasiFileUrl: null,
       nilaiKontrak: 1_180_000_000, // Contoh nilai > RAB (adendum)
       masaMulai: daysOffset(-50),
       masaSelesai: daysOffset(35), // AMAN
@@ -372,13 +399,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-06",
+      kategori: "REHAB_RENOVASI",
       nomer: "PKJ-2026-006",
       namaPekerjaan: "Renovasi Ruang Server & Sistem Pendingin Data Center",
       instansiId: "ins-5",
       perusahaanId: "per-4",
+      nomorSpk: "SPK/006/DISKOM/2026",
       rabNominal: 920_000_000,
       rabFileName: "RAB-Server-DC.pdf",
       rabFileUrl: "#mock-rab-06",
+      dokumentasiFileName: "BAST-Final-DataCenter.pdf",
+      dokumentasiFileUrl: "#mock-dok-06",
       nilaiKontrak: 895_000_000,
       masaMulai: daysOffset(-150),
       masaSelesai: daysOffset(-28),
@@ -407,13 +438,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-07",
+      kategori: "REHAB_RENOVASI",
       nomer: "PKJ-2026-007",
       namaPekerjaan: "Pemeliharaan Rutin Gedung Arsip & Keuangan",
       instansiId: "ins-4",
       perusahaanId: "per-3",
+      nomorSpk: "SPK/007/BPKAD/2026",
       rabNominal: 430_000_000,
       rabFileName: "RAB-Arsip-BPKAD.xlsx",
       rabFileUrl: "#mock-rab-07",
+      dokumentasiFileName: "Laporan-Akhir-Arsip.pdf",
+      dokumentasiFileUrl: "#mock-dok-07",
       nilaiKontrak: 412_000_000,
       masaMulai: daysOffset(-110),
       masaSelesai: daysOffset(-18),
@@ -429,13 +464,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-08",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-008",
       namaPekerjaan: "Pengadaan Meubelair Sekolah Menengah Kejuruan",
       instansiId: "ins-2",
       perusahaanId: "per-3",
+      nomorSpk: "SPK/008/DISDIK/2026",
       rabNominal: 760_000_000,
       rabFileName: "RAB-Meubelair-SMK.pdf",
       rabFileUrl: "#mock-rab-08",
+      dokumentasiFileName: null,
+      dokumentasiFileUrl: null,
       nilaiKontrak: 735_000_000,
       masaMulai: daysOffset(-30),
       masaSelesai: daysOffset(48), // AMAN
@@ -464,13 +503,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-09",
+      kategori: "REHAB_RENOVASI",
       nomer: "PKJ-2026-009",
       namaPekerjaan: "Pembangunan Ruang Rawat Inap Kelas III RSUD",
       instansiId: "ins-3",
       perusahaanId: "per-1",
+      nomorSpk: "SPK/009/DINKES/2026",
       rabNominal: 3_200_000_000,
       rabFileName: "RAB-RSUD-Kelas3.pdf",
       rabFileUrl: "#mock-rab-09",
+      dokumentasiFileName: "Laporan-Struktur-Lt2-RSUD.pdf",
+      dokumentasiFileUrl: "#mock-dok-09",
       nilaiKontrak: 3_095_000_000,
       masaMulai: daysOffset(-65),
       masaSelesai: daysOffset(75), // AMAN
@@ -499,13 +542,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-10",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-010",
       namaPekerjaan: "Implementasi Sistem E-Arsip Digital BPKAD",
       instansiId: "ins-4",
       perusahaanId: "per-4",
+      nomorSpk: "SPK/010/BPKAD/2026",
       rabNominal: 390_000_000,
       rabFileName: "RAB-EArsip.pdf",
       rabFileUrl: "#mock-rab-10",
+      dokumentasiFileName: null,
+      dokumentasiFileUrl: null,
       nilaiKontrak: 375_000_000,
       masaMulai: daysOffset(-55),
       masaSelesai: daysOffset(6), // H-7 MENDEKATI
@@ -521,13 +568,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-11",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-011",
       namaPekerjaan: "Pemasangan PJU Tenaga Surya Koridor Selatan",
       instansiId: "ins-1",
       perusahaanId: "per-6",
+      nomorSpk: null,
       rabNominal: 610_000_000,
       rabFileName: null,
       rabFileUrl: null,
+      dokumentasiFileName: null,
+      dokumentasiFileUrl: null,
       nilaiKontrak: 590_000_000,
       masaMulai: daysOffset(10),
       masaSelesai: daysOffset(90),
@@ -543,13 +594,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-12",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-012",
       namaPekerjaan: "Pengadaan Server Backup Multi-Lokasi",
       instansiId: "ins-5",
       perusahaanId: "per-4",
+      nomorSpk: "SPK/012/DISKOM/2026",
       rabNominal: 480_000_000,
       rabFileName: "RAB-Backup.pdf",
       rabFileUrl: "#mock-rab-12",
+      dokumentasiFileName: null,
+      dokumentasiFileUrl: null,
       nilaiKontrak: 460_000_000,
       masaMulai: daysOffset(-85),
       masaSelesai: daysOffset(-12), // OVERDUE
@@ -565,13 +620,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-13",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-013",
       namaPekerjaan: "Audit Sistem Keamanan Informasi Triwulan II",
       instansiId: "ins-5",
       perusahaanId: "per-4",
+      nomorSpk: "SPK/013/DISKOM/2026",
       rabNominal: 215_000_000,
       rabFileName: null,
       rabFileUrl: null,
+      dokumentasiFileName: "Laporan-Audit-Keamanan-TW2.pdf",
+      dokumentasiFileUrl: "#mock-dok-13",
       nilaiKontrak: 210_000_000,
       masaMulai: daysOffset(-200),
       masaSelesai: daysOffset(-130),
@@ -587,13 +646,17 @@ export function createInitialDemoDatabase(): DemoDatabase {
     },
     {
       id: "pkj-14",
+      kategori: "PENGADAAN_BARANG_JASA",
       nomer: "PKJ-2026-014",
       namaPekerjaan: "Pengadaan Genset Cadangan Kantor Lama",
       instansiId: "ins-4",
       perusahaanId: "per-5",
+      nomorSpk: null,
       rabNominal: 310_000_000,
       rabFileName: null,
       rabFileUrl: null,
+      dokumentasiFileName: null,
+      dokumentasiFileUrl: null,
       nilaiKontrak: 0,
       masaMulai: daysOffset(-140),
       masaSelesai: daysOffset(-80),
@@ -682,7 +745,7 @@ export function createInitialDemoDatabase(): DemoDatabase {
     thresholdPeringatan: 7,
     thresholdKritis: 3,
     highlightBarisKritis: true,
-    kopNamaInstansi: "PEMERINTAH DAERAH — UNIT PENGADAAN & MONITORING",
+    kopNamaInstansi: "CAHAYA ABADI NASIONAL",
     kopSubjudul: "Laporan Rekapitulasi Pencatatan & Bobot Progres Pekerjaan",
     kopAlamat: "Jl. Merdeka Barat No. 10, Kompleks Perkantoran Terpadu",
     kopKota: "Jakarta",
@@ -690,9 +753,148 @@ export function createInitialDemoDatabase(): DemoDatabase {
     kopJabatanPejabat: "Kepala Bidang Monitoring & Evaluasi",
     kopNipPejabat: "19780412 200501 1 008",
     prefixNomorOtomatis: "PKJ-2026-",
+    prefixNomorPbj: "PBJ-2026-",
+    prefixNomorRehab: "RHN-2026-",
   };
 
   const notifikasi = buildNotifikasiFromPekerjaan(pekerjaan, pengaturan);
+
+  const instansiById = new Map(instansi.map((i) => [i.id, i.nama]));
+  const perusahaanById = new Map(perusahaan.map((p) => [p.id, p.nama]));
+  const diffLookups = {
+    instansiName: (id: string) => instansiById.get(id) ?? id,
+    perusahaanName: (id: string) => perusahaanById.get(id) ?? id,
+  };
+
+  const pkj01 = pekerjaan.find((p) => p.id === "pkj-01")!;
+  const pkj02 = pekerjaan.find((p) => p.id === "pkj-02")!;
+  const pkj03 = pekerjaan.find((p) => p.id === "pkj-03")!;
+  const pkj04 = pekerjaan.find((p) => p.id === "pkj-04")!;
+
+  const pkj01Sebelum = pekerjaanToInput(pkj01);
+  const pkj01Usulan = {
+    ...pkj01Sebelum,
+    bobotProgres: 92,
+    status: "BERJALAN" as const,
+    masaSelesai: daysOffset(10),
+    keterangan:
+      "Rangka atap sudah tiba di lokasi; adendum perpanjangan waktu 15 hari disetujui konsultan pengawas.",
+    gambar: [
+      ...pkj01Sebelum.gambar,
+      {
+        id: "img-01-c",
+        fileUrl: generateSvgPlaceholder(
+          "Dokumentasi Lapangan 3",
+          "Rangka Atap Terpasang — 92%",
+          "#15803d",
+          1
+        ),
+        fileName: "progres-atap-92-sdn01.svg",
+        mimeType: "image/svg+xml",
+        fileSize: 395_000,
+        caption: "Pemasangan rangka atap dan penutup genteng metal 92%",
+        urutan: 3,
+        uploadedBy: "usr-op-1",
+        createdAt: isoOffset(0, 10),
+      },
+    ],
+  };
+  const pkj01Diff = diffPekerjaan(pkj01Sebelum, pkj01Usulan, diffLookups);
+
+  const pkj02Usulan = pekerjaanToInput(pkj02);
+  const pkj02Sebelum = {
+    ...pkj02Usulan,
+    bobotProgres: 86,
+    nilaiKontrak: 2_380_000_000,
+    keterangan: "Pengaspalan tahap 1 selesai; persiapan hamparan segmen akhir.",
+  };
+  const pkj02Diff = diffPekerjaan(pkj02Sebelum, pkj02Usulan, diffLookups);
+
+  const pkj04Sebelum = pekerjaanToInput(pkj04);
+  const pkj04Usulan = {
+    ...pkj04Sebelum,
+    bobotProgres: 100,
+    status: "SELESAI" as const,
+    keterangan:
+      "Seluruh unit alat laboratorium telah terpasang dan siap serah terima.",
+  };
+  const pkj04Diff = diffPekerjaan(pkj04Sebelum, pkj04Usulan, diffLookups);
+
+  const pengajuan: PengajuanPerubahan[] = [
+    {
+      id: "pgj-01",
+      pekerjaanId: pkj01.id,
+      tipe: "UBAH",
+      status: "MENUNGGU",
+      diajukanOleh: "usr-op-1",
+      alasanPengajuan:
+        "Update progres lapangan menjadi 92%, status kembali Berjalan, tambah foto terbaru, dan ajukan adendum perpanjangan masa selesai.",
+      dataSebelum: pkj01Sebelum,
+      dataUsulan: pkj01Usulan,
+      daftarPerubahan: pkj01Diff.fields,
+      baseUpdatedAt: pkj01.updatedAt,
+      ditinjauOleh: null,
+      catatanAdmin: "",
+      ditinjauAt: null,
+      createdAt: isoOffset(-1, 14),
+      updatedAt: isoOffset(-1, 14),
+    },
+    {
+      id: "pgj-02",
+      pekerjaanId: pkj03.id,
+      tipe: "HAPUS",
+      status: "MENUNGGU",
+      diajukanOleh: "usr-op-2",
+      alasanPengajuan:
+        "Duplikasi pencatatan paket pengembangan portal; data aktif mengikuti nomor kontrak yang terbaru.",
+      dataSebelum: pekerjaanToInput(pkj03),
+      dataUsulan: null,
+      daftarPerubahan: [],
+      baseUpdatedAt: pkj03.updatedAt,
+      ditinjauOleh: null,
+      catatanAdmin: "",
+      ditinjauAt: null,
+      createdAt: isoOffset(0, 8),
+      updatedAt: isoOffset(0, 8),
+    },
+    {
+      id: "pgj-03",
+      pekerjaanId: pkj02.id,
+      tipe: "UBAH",
+      status: "DISETUJUI",
+      diajukanOleh: "usr-op-1",
+      alasanPengajuan:
+        "Penyesuaian nilai addendum kontrak dan pembaruan bobot progres pasca hamparan hotmix KM 4.2.",
+      dataSebelum: pkj02Sebelum,
+      dataUsulan: pkj02Usulan,
+      daftarPerubahan: pkj02Diff.fields,
+      baseUpdatedAt: pkj02.updatedAt,
+      ditinjauOleh: "usr-admin-1",
+      catatanAdmin: "Disetujui sesuai laporan uji kepadatan hotmix.",
+      ditinjauAt: isoOffset(-1, 17),
+      createdAt: isoOffset(-2, 11),
+      updatedAt: isoOffset(-1, 17),
+    },
+    {
+      id: "pgj-04",
+      pekerjaanId: pkj04.id,
+      tipe: "UBAH",
+      status: "DITOLAK",
+      diajukanOleh: "usr-op-1",
+      alasanPengajuan:
+        "Unit hematologi sudah terpasang seluruhnya, mohon status diubah menjadi Selesai.",
+      dataSebelum: pkj04Sebelum,
+      dataUsulan: pkj04Usulan,
+      daftarPerubahan: pkj04Diff.fields,
+      baseUpdatedAt: pkj04.updatedAt,
+      ditinjauOleh: "usr-admin-1",
+      catatanAdmin:
+        "Lampirkan terlebih dahulu berita acara hasil kalibrasi akhir sebelum status diubah menjadi Selesai.",
+      ditinjauAt: isoOffset(-1, 11),
+      createdAt: isoOffset(-1, 9),
+      updatedAt: isoOffset(-1, 11),
+    },
+  ];
 
   return {
     users,
@@ -701,6 +903,7 @@ export function createInitialDemoDatabase(): DemoDatabase {
     pekerjaan,
     riwayat,
     notifikasi,
+    pengajuan,
     pengaturan,
   };
 }

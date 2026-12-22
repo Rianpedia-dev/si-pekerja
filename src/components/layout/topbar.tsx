@@ -7,7 +7,6 @@ import { useTheme } from "next-themes";
 import {
   AlertTriangle,
   Bell,
-  Building2,
   CheckCheck,
   Clock,
   LogOut,
@@ -31,9 +30,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { AppLogo } from "@/components/shared/app-logo";
 import { useAppStore } from "@/components/providers/app-store";
-import { getInitials } from "@/lib/format";
+import { APP_NAME } from "@/lib/brand";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -41,12 +40,15 @@ function getPageTitle(pathname: string): string {
   if (pathname === "/dashboard") return "Dashboard";
   if (pathname === "/pekerjaan") return "Data Pekerjaan";
   if (pathname === "/pekerjaan/baru") return "Input Pekerjaan";
+  if (pathname.endsWith("/ajukan")) return "Ajukan Perubahan";
   if (pathname.endsWith("/edit")) return "Edit Pekerjaan";
   if (pathname.startsWith("/pekerjaan/")) return "Detail Pekerjaan";
+  if (pathname === "/pengajuan") return "Pengajuan";
+  if (pathname.startsWith("/pengajuan/")) return "Detail Pengajuan";
   if (pathname === "/notifikasi") return "Notifikasi Masa";
   if (pathname === "/admin/users") return "Pengguna";
   if (pathname === "/admin/pengaturan") return "Pengaturan";
-  return "SIPEKERJA";
+  return APP_NAME;
 }
 
 export function Topbar() {
@@ -61,9 +63,12 @@ export function Topbar() {
     logout,
   } = useAppStore();
 
-  const [mounted, setMounted] = React.useState(false);
+  const mounted = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [notifOpen, setNotifOpen] = React.useState(false);
-  React.useEffect(() => setMounted(true), []);
 
   const visibleNotifs = React.useMemo(
     () => db.notifikasi.slice(0, 5),
@@ -77,13 +82,11 @@ export function Topbar() {
         <Separator orientation="vertical" className="hidden md:block h-4" />
         <Link
           href={currentUser.role === "admin" ? "/dashboard" : "/pekerjaan"}
-          className="flex min-w-0 items-center gap-2 md:hidden"
+          className="flex min-w-0 items-center gap-2 overflow-hidden md:hidden"
         >
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Building2 className="size-4" />
-          </span>
-          <span className="truncate text-sm font-bold tracking-tight text-foreground">
-            SIPEKERJA
+          <AppLogo size="sm" />
+          <span className="truncate text-[13px] font-bold tracking-tight text-foreground sm:text-sm">
+            {APP_NAME}
           </span>
         </Link>
         <h1 className="hidden md:block truncate text-sm font-semibold text-foreground sm:text-base">
@@ -205,14 +208,16 @@ export function Topbar() {
             render={
               <Button
                 variant="ghost"
-                size="icon"
-                className="hidden md:inline-flex size-8 rounded-full ml-0.5"
+                className="hidden md:inline-flex h-9 items-center rounded-lg px-2.5 ml-0.5 text-left"
               >
-                <Avatar className="size-7">
-                  <AvatarFallback className="bg-accent text-accent-foreground text-[11px] font-semibold">
-                    {getInitials(currentUser.name)}
-                  </AvatarFallback>
-                </Avatar>
+                <div className="flex max-w-[160px] flex-col items-start leading-tight">
+                  <span className="w-full truncate text-xs font-medium text-foreground">
+                    {currentUser.name}
+                  </span>
+                  <span className="w-full truncate text-[10.5px] capitalize text-muted-foreground">
+                    {currentUser.role}
+                  </span>
+                </div>
               </Button>
             }
           />
@@ -238,6 +243,19 @@ export function Topbar() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {/* Tombol Logout langsung di navbar desktop */}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="hidden md:inline-flex size-8 ml-0.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          aria-label="Keluar"
+          title="Keluar"
+          onClick={() => void logout()}
+        >
+          <LogOut className="size-4" />
+        </Button>
 
         {/* Mobile hamburger menu di sebelah kanan */}
         <SidebarTrigger className="md:hidden ml-0.5 size-9 shrink-0" />

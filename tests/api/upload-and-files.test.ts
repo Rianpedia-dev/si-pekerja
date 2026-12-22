@@ -50,6 +50,8 @@ describe("API /api/upload and /api/files/[...path]", () => {
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     delete process.env.SUPABASE_STORAGE_BUCKET;
     delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.ALLOW_INLINE_UPLOAD_FALLBACK;
   });
 
   it("returns 401 when unauthenticated", async () => {
@@ -157,6 +159,31 @@ describe("API /api/upload and /api/files/[...path]", () => {
       expect(json.fileUrl.startsWith("data:image/png;base64,")).toBe(true);
     } finally {
       delete process.env.VERCEL;
+    }
+  });
+
+  it("rejects upload with 503 in Vercel production when Supabase Storage is missing", async () => {
+    process.env.VERCEL = "1";
+    process.env.VERCEL_ENV = "production";
+    try {
+      const pngBytes = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      ]);
+      const file = new File([pngBytes], "prod.png", { type: "image/png" });
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", "image");
+
+      const res = await uploadPOST(
+        new NextRequest("http://localhost:3000/api/upload", {
+          method: "POST",
+          body: fd,
+        })
+      );
+      expect(res.status).toBe(503);
+    } finally {
+      delete process.env.VERCEL;
+      delete process.env.VERCEL_ENV;
     }
   });
 

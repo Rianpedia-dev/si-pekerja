@@ -16,6 +16,13 @@ import {
   updatePekerjaanAction,
 } from "@/actions/pekerjaan.actions";
 import {
+  approvePengajuanAction,
+  cancelPengajuanAction,
+  createPengajuanHapusAction,
+  createPengajuanUbahAction,
+  rejectPengajuanAction,
+} from "@/actions/pengajuan.actions";
+import {
   createInstansiAction,
   createPerusahaanAction,
   deleteInstansiAction,
@@ -36,8 +43,8 @@ import {
 import type {
   DemoDatabase,
   Instansi,
-  Pekerjaan,
   PekerjaanInput,
+  PekerjaanKategori,
   PekerjaanStatus,
   PengaturanSistem,
   Perusahaan,
@@ -57,6 +64,8 @@ interface AppStoreValue {
   db: DemoDatabase;
   currentUser: UserAccount;
   unreadNotifCount: number;
+  pendingPengajuanCount: number;
+  pengajuanAttention: boolean;
   // Auth
   logout: () => Promise<void>;
   // Pekerjaan
@@ -72,7 +81,19 @@ interface AppStoreValue {
     catatan: string
   ) => Promise<ActionResult>;
   deletePekerjaan: (id: string) => Promise<ActionResult>;
-  generateNextNomor: () => Promise<string | null>;
+  ajukanPerubahan: (
+    pekerjaanId: string,
+    input: PekerjaanInput,
+    alasanPengajuan: string
+  ) => Promise<ActionResult<{ id: string }>>;
+  ajukanHapus: (
+    pekerjaanId: string,
+    alasanPengajuan: string
+  ) => Promise<ActionResult<{ id: string }>>;
+  batalkanPengajuan: (id: string) => Promise<ActionResult>;
+  setujuiPengajuan: (id: string, catatanAdmin: string) => Promise<ActionResult>;
+  tolakPengajuan: (id: string, catatanAdmin: string) => Promise<ActionResult>;
+  generateNextNomor: (kategori?: PekerjaanKategori) => Promise<string | null>;
   // Master Data
   addInstansi: (nama: string, kode: string) => Promise<ActionResult<Instansi>>;
   deleteInstansi: (id: string) => Promise<ActionResult>;
@@ -105,7 +126,7 @@ interface AppStoreValue {
   getUserName: (userId: string) => string;
   getInstansiName: (id: string) => string;
   getPerusahaanName: (id: string) => string;
-  canEditPekerjaan: (p: Pekerjaan) => boolean;
+  canEditPekerjaan: () => boolean;
 }
 
 const AppStoreContext = React.createContext<AppStoreValue | null>(null);
@@ -121,21 +142,38 @@ export function AppStoreProvider({
 }) {
   const router = useRouter();
   const [db, setDb] = React.useState<DemoDatabase>(initialDb);
+  const [prevInitialDb, setPrevInitialDb] = React.useState<DemoDatabase>(initialDb);
+  if (initialDb !== prevInitialDb) {
+    setPrevInitialDb(initialDb);
+    setDb(initialDb);
+  }
+
   const [currentUser, setCurrentUser] =
     React.useState<UserAccount>(initialUser);
-
-  React.useEffect(() => {
-    setDb(initialDb);
-  }, [initialDb]);
-
-  React.useEffect(() => {
+  const [prevInitialUser, setPrevInitialUser] =
+    React.useState<UserAccount>(initialUser);
+  if (initialUser !== prevInitialUser) {
+    setPrevInitialUser(initialUser);
     setCurrentUser(initialUser);
-  }, [initialUser]);
+  }
 
   const unreadNotifCount = React.useMemo(
     () => db.notifikasi.filter((n) => !n.isRead).length,
     [db.notifikasi]
   );
+
+  const pendingPengajuanCount = React.useMemo(() => {
+    if (currentUser.role !== "admin") return 0;
+    return (db.pengajuan ?? []).filter((item) => item.status === "MENUNGGU").length;
+  }, [currentUser.role, db.pengajuan]);
+
+  const pengajuanAttention = React.useMemo(() => {
+    if (currentUser.role !== "operator") return false;
+    const latest = [...(db.pengajuan ?? [])].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
+    )[0];
+    return latest?.status === "DISETUJUI" || latest?.status === "DITOLAK";
+  }, [currentUser.role, db.pengajuan]);
 
   const logout = React.useCallback(async () => {
     if (isOfflineBrowser()) {
@@ -144,25 +182,30 @@ export function AppStoreProvider({
     }
     try {
       await authClient.signOut();
-      router.push("/login");
+      router.push("/");
       router.refresh();
     } catch (err) {
       toast.error(toFriendlyActionError(err).error);
     }
   }, [router]);
 
-  const generateNextNomor = React.useCallback(async (): Promise<string | null> => {
-    if (isOfflineBrowser()) {
-      toast.info("Koneksi internet terputus. Isi nomer secara manual atau coba saat online.");
-      return null;
-    }
-    try {
-      return await generateNextNomorAction();
-    } catch (err) {
-      toast.error(toFriendlyActionError(err).error);
-      return null;
-    }
-  }, []);
+  const generateNextNomor = React.useCallback(
+    async (kategori?: PekerjaanKategori): Promise<string | null> => {
+      if (isOfflineBrowser()) {
+        toast.info(
+          "Koneksi internet terputus. Isi nomer secara manual atau coba saat online."
+        );
+        return null;
+      }
+      try {
+        return await generateNextNomorAction(kategori);
+      } catch (err) {
+        toast.error(toFriendlyActionError(err).error);
+        return null;
+      }
+    },
+    []
+  );
 
   const addPekerjaan = React.useCallback(
     async (input: PekerjaanInput): Promise<ActionResult<{ id: string }>> => {
@@ -205,6 +248,79 @@ export function AppStoreProvider({
           statusBaru,
           catatan,
         })
+      );
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
+      router.refresh();
+      return { ok: true };
+    },
+    [router]
+  );
+
+  const ajukanPerubahan = React.useCallback(
+    async (
+      pekerjaanId: string,
+      input: PekerjaanInput,
+      alasanPengajuan: string
+    ): Promise<ActionResult<{ id: string }>> => {
+      const res = await safeAction(() =>
+        createPengajuanUbahAction({
+          pekerjaanId,
+          alasanPengajuan,
+          dataUsulan: input,
+        })
+      );
+      if (!res.ok || !res.id) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      router.refresh();
+      return { ok: true, data: { id: res.id } };
+    },
+    [router]
+  );
+
+  const ajukanHapus = React.useCallback(
+    async (
+      pekerjaanId: string,
+      alasanPengajuan: string
+    ): Promise<ActionResult<{ id: string }>> => {
+      const res = await safeAction(() =>
+        createPengajuanHapusAction({ pekerjaanId, alasanPengajuan })
+      );
+      if (!res.ok || !res.id) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      router.refresh();
+      return { ok: true, data: { id: res.id } };
+    },
+    [router]
+  );
+
+  const batalkanPengajuan = React.useCallback(
+    async (id: string): Promise<ActionResult> => {
+      const res = await safeAction(() => cancelPengajuanAction({ id }));
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
+      router.refresh();
+      return { ok: true };
+    },
+    [router]
+  );
+
+  const setujuiPengajuan = React.useCallback(
+    async (id: string, catatanAdmin: string): Promise<ActionResult> => {
+      const res = await safeAction(() =>
+        approvePengajuanAction({ id, catatanAdmin })
+      );
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
+      router.refresh();
+      return { ok: true };
+    },
+    [router]
+  );
+
+  const tolakPengajuan = React.useCallback(
+    async (id: string, catatanAdmin: string): Promise<ActionResult> => {
+      const res = await safeAction(() =>
+        rejectPengajuanAction({ id, catatanAdmin })
       );
       if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       router.refresh();
@@ -429,10 +545,7 @@ export function AppStoreProvider({
   );
 
   const canEditPekerjaan = React.useCallback(
-    (p: Pekerjaan) => {
-      if (currentUser.role === "admin") return true;
-      return p.createdBy === currentUser.id;
-    },
+    () => currentUser.role === "admin",
     [currentUser]
   );
 
@@ -440,11 +553,18 @@ export function AppStoreProvider({
     db,
     currentUser,
     unreadNotifCount,
+    pendingPengajuanCount,
+    pengajuanAttention,
     logout,
     addPekerjaan,
     updatePekerjaan,
     quickUpdateProgres,
     deletePekerjaan,
+    ajukanPerubahan,
+    ajukanHapus,
+    batalkanPengajuan,
+    setujuiPengajuan,
+    tolakPengajuan,
     generateNextNomor,
     addInstansi,
     deleteInstansi,

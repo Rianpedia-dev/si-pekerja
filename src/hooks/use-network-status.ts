@@ -9,15 +9,40 @@ export interface NetworkStatus {
   checkConnection: () => Promise<boolean>;
 }
 
+function subscribeBrowserOnline(callback: () => void) {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => {
+    window.removeEventListener("online", callback);
+    window.removeEventListener("offline", callback);
+  };
+}
+
+function getBrowserOnlineSnapshot() {
+  return typeof navigator === "undefined" ? true : navigator.onLine !== false;
+}
+
+function getBrowserOnlineServerSnapshot() {
+  return true;
+}
+
 export function useNetworkStatus(): NetworkStatus {
-  const [isOnline, setIsOnline] = React.useState(true);
-  const [wasOffline, setWasOffline] = React.useState(false);
+  const browserOnline = React.useSyncExternalStore(
+    subscribeBrowserOnline,
+    getBrowserOnlineSnapshot,
+    getBrowserOnlineServerSnapshot
+  );
+  const [apiOffline, setApiOffline] = React.useState(false);
+  const [everOffline, setEverOffline] = React.useState(false);
   const [checking, setChecking] = React.useState(false);
+
+  const isOnline = browserOnline && !apiOffline;
+  const wasOffline = everOffline || !browserOnline;
 
   const checkConnection = React.useCallback(async (): Promise<boolean> => {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setIsOnline(false);
-      setWasOffline(true);
+      setApiOffline(true);
+      setEverOffline(true);
       return false;
     }
 
@@ -32,12 +57,12 @@ export function useNetworkStatus(): NetworkStatus {
       });
       clearTimeout(timeout);
       const ok = res.ok;
-      setIsOnline(ok);
-      if (!ok) setWasOffline(true);
+      setApiOffline(!ok);
+      if (!ok) setEverOffline(true);
       return ok;
     } catch {
-      setIsOnline(false);
-      setWasOffline(true);
+      setApiOffline(true);
+      setEverOffline(true);
       return false;
     } finally {
       setChecking(false);
@@ -47,18 +72,13 @@ export function useNetworkStatus(): NetworkStatus {
   React.useEffect(() => {
     if (typeof window === "undefined") return;
 
-    if (navigator.onLine === false) {
-      setIsOnline(false);
-      setWasOffline(true);
-    }
-
     const handleOnline = () => {
       void checkConnection();
     };
 
     const handleOffline = () => {
-      setIsOnline(false);
-      setWasOffline(true);
+      setEverOffline(true);
+      setApiOffline(true);
     };
 
     window.addEventListener("online", handleOnline);

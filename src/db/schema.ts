@@ -16,7 +16,16 @@ import {
 } from "drizzle-orm/pg-core";
 import { user as authUser } from "./auth-schema";
 import { generateUuidV7 } from "@/lib/uuid";
-import type { PengaturanSistem } from "@/types/domain";
+import type {
+  PengajuanFieldDiff,
+  PengaturanSistem,
+  PekerjaanInput,
+} from "@/types/domain";
+
+export const pekerjaanKategoriEnum = pgEnum("pekerjaan_kategori", [
+  "PENGADAAN_BARANG_JASA",
+  "REHAB_RENOVASI",
+]);
 
 export const pekerjaanStatusEnum = pgEnum("pekerjaan_status", [
   "DRAFT",
@@ -31,6 +40,15 @@ export const notifLevelEnum = pgEnum("notif_level", [
   "H3",
   "H0",
   "OVERDUE",
+]);
+
+export const pengajuanTipeEnum = pgEnum("pengajuan_tipe", ["UBAH", "HAPUS"]);
+
+export const pengajuanStatusEnum = pgEnum("pengajuan_status", [
+  "MENUNGGU",
+  "DISETUJUI",
+  "DITOLAK",
+  "DIBATALKAN",
 ]);
 
 export const instansi = pgTable("instansi", {
@@ -62,6 +80,9 @@ export const pekerjaan = pgTable(
     id: uuid("id")
       .primaryKey()
       .$defaultFn(() => generateUuidV7()),
+    kategori: pekerjaanKategoriEnum("kategori")
+      .default("PENGADAAN_BARANG_JASA")
+      .notNull(),
     nomer: text("nomer").notNull(),
     namaPekerjaan: text("nama_pekerjaan").notNull(),
     instansiId: uuid("instansi_id")
@@ -70,11 +91,14 @@ export const pekerjaan = pgTable(
     perusahaanId: uuid("perusahaan_id")
       .notNull()
       .references(() => perusahaan.id, { onDelete: "restrict" }),
+    nomorSpk: text("nomor_spk"),
     rabNominal: numeric("rab_nominal", { precision: 18, scale: 2 })
       .default("0")
       .notNull(),
     rabFileName: text("rab_file_name"),
     rabFileUrl: text("rab_file_url"),
+    dokumentasiFileName: text("dokumentasi_file_name"),
+    dokumentasiFileUrl: text("dokumentasi_file_url"),
     nilaiKontrak: numeric("nilai_kontrak", { precision: 18, scale: 2 })
       .default("0")
       .notNull(),
@@ -105,6 +129,9 @@ export const pekerjaan = pgTable(
       .where(sql`${table.deletedAt} IS NULL`),
     index("idx_pekerjaan_status_masa")
       .on(table.status, table.masaSelesai)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index("idx_pekerjaan_kategori_status_masa")
+      .on(table.kategori, table.status, table.masaSelesai)
       .where(sql`${table.deletedAt} IS NULL`),
     index("idx_pekerjaan_instansi").on(table.instansiId),
     index("idx_pekerjaan_perusahaan").on(table.perusahaanId),
@@ -204,6 +231,49 @@ export const notifikasiMasa = pgTable(
   ]
 );
 
+export const pengajuanPerubahan = pgTable(
+  "pengajuan_perubahan",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .$defaultFn(() => generateUuidV7()),
+    pekerjaanId: uuid("pekerjaan_id")
+      .notNull()
+      .references(() => pekerjaan.id, { onDelete: "cascade" }),
+    tipe: pengajuanTipeEnum("tipe").notNull(),
+    status: pengajuanStatusEnum("status").default("MENUNGGU").notNull(),
+    diajukanOleh: text("diajukan_oleh")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "restrict" }),
+    alasanPengajuan: text("alasan_pengajuan").notNull(),
+    dataSebelum: jsonb("data_sebelum").$type<PekerjaanInput>().notNull(),
+    dataUsulan: jsonb("data_usulan").$type<PekerjaanInput | null>(),
+    daftarPerubahan: jsonb("daftar_perubahan")
+      .$type<PengajuanFieldDiff[]>()
+      .notNull(),
+    baseUpdatedAt: timestamp("base_updated_at", { withTimezone: true }).notNull(),
+    ditinjauOleh: text("ditinjau_oleh").references(() => authUser.id, {
+      onDelete: "set null",
+    }),
+    catatanAdmin: text("catatan_admin").default("").notNull(),
+    ditinjauAt: timestamp("ditinjau_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("idx_pengajuan_status_created").on(table.status, table.createdAt),
+    index("idx_pengajuan_pekerjaan").on(table.pekerjaanId),
+    index("idx_pengajuan_pengaju").on(table.diajukanOleh, table.createdAt),
+    uniqueIndex("uq_pengajuan_pending_per_pekerjaan")
+      .on(table.pekerjaanId)
+      .where(sql`${table.status} = 'MENUNGGU'`),
+  ]
+);
+
 export const pengaturan = pgTable("pengaturan", {
   key: text("key").primaryKey(),
   value: jsonb("value").$type<PengaturanSistem>().notNull(),
@@ -237,6 +307,7 @@ export const pekerjaanRelations = relations(pekerjaan, ({ one, many }) => ({
   gambar: many(pekerjaanGambar),
   riwayat: many(pekerjaanRiwayat),
   notifikasi: many(notifikasiMasa),
+  pengajuan: many(pengajuanPerubahan),
 }));
 
 export const pekerjaanGambarRelations = relations(
@@ -265,6 +336,26 @@ export const notifikasiMasaRelations = relations(
     pekerjaan: one(pekerjaan, {
       fields: [notifikasiMasa.pekerjaanId],
       references: [pekerjaan.id],
+    }),
+  })
+);
+
+export const pengajuanPerubahanRelations = relations(
+  pengajuanPerubahan,
+  ({ one }) => ({
+    pekerjaan: one(pekerjaan, {
+      fields: [pengajuanPerubahan.pekerjaanId],
+      references: [pekerjaan.id],
+    }),
+    pengaju: one(authUser, {
+      fields: [pengajuanPerubahan.diajukanOleh],
+      references: [authUser.id],
+      relationName: "pengajuan_pengaju",
+    }),
+    peninjau: one(authUser, {
+      fields: [pengajuanPerubahan.ditinjauOleh],
+      references: [authUser.id],
+      relationName: "pengajuan_peninjau",
     }),
   })
 );

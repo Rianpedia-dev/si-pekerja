@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, pgClient } from "./index";
 import { user as authUser } from "./auth-schema";
 import {
@@ -7,12 +7,14 @@ import {
   notifikasiMasa,
   pekerjaan,
   pekerjaanRiwayat,
+  pengajuanPerubahan,
   pengaturan,
   perusahaan,
 } from "./schema";
 import { auth } from "@/lib/auth";
 import { createInitialDemoDatabase } from "@/lib/mock-data";
 import { computeDeadlineInfo, isNotifLevel } from "@/lib/deadline";
+import type { PekerjaanInput } from "@/types/domain";
 
 async function ensureUser(params: {
   name: string;
@@ -147,10 +149,10 @@ async function main() {
   }
 
   // 5. Seed Pekerjaan + Riwayat + Notifikasi
+  const pkjMap: Record<string, string> = {};
+  const pkjUpdatedAtMap: Record<string, Date> = {};
   const existingPkj = await db.select().from(pekerjaan).limit(1);
   if (!existingPkj[0]) {
-    const pkjMap: Record<string, string> = {};
-
     for (const p of demo.pekerjaan) {
       const creatorId = userIdMap[p.createdBy] ?? adminId;
       const updaterId = userIdMap[p.updatedBy] ?? creatorId;
@@ -158,13 +160,17 @@ async function main() {
       const [inserted] = await db
         .insert(pekerjaan)
         .values({
+          kategori: p.kategori,
           nomer: p.nomer,
           namaPekerjaan: p.namaPekerjaan,
           instansiId: instansiMap[p.instansiId],
           perusahaanId: perusahaanMap[p.perusahaanId],
+          nomorSpk: p.nomorSpk ?? null,
           rabNominal: p.rabNominal.toFixed(2),
           rabFileName: p.rabFileName ?? null,
           rabFileUrl: p.rabFileUrl ?? null,
+          dokumentasiFileName: p.dokumentasiFileName ?? null,
+          dokumentasiFileUrl: p.dokumentasiFileUrl ?? null,
           nilaiKontrak: p.nilaiKontrak.toFixed(2),
           masaMulai: p.masaMulai,
           masaSelesai: p.masaSelesai,
@@ -177,6 +183,7 @@ async function main() {
         .returning();
 
       pkjMap[p.id] = inserted.id;
+      pkjUpdatedAtMap[p.id] = inserted.updatedAt;
 
       // Buat notifikasi masa jika relevan
       const info = computeDeadlineInfo(
@@ -221,7 +228,139 @@ async function main() {
         changedBy: userIdMap[r.changedBy] ?? adminId,
       });
     }
+  } else {
+    // Backfill kolom baru (nomor_spk & dokumentasi) pada data seed yang sudah ada
+    let backfilledCount = 0;
+    for (const p of demo.pekerjaan) {
+      const [row] = await db
+        .select({
+          id: pekerjaan.id,
+          kategori: pekerjaan.kategori,
+          nomorSpk: pekerjaan.nomorSpk,
+          dokumentasiFileName: pekerjaan.dokumentasiFileName,
+          dokumentasiFileUrl: pekerjaan.dokumentasiFileUrl,
+        })
+        .from(pekerjaan)
+        .where(and(eq(pekerjaan.nomer, p.nomer), isNull(pekerjaan.deletedAt)))
+        .limit(1);
+
+      if (!row) continue;
+
+      pkjMap[p.id] = row.id;
+
+      const patch: Partial<typeof pekerjaan.$inferInsert> = {};
+      if (row.kategori !== p.kategori && p.kategori === "REHAB_RENOVASI") {
+        patch.kategori = p.kategori;
+      }
+      if (!row.nomorSpk && p.nomorSpk) patch.nomorSpk = p.nomorSpk;
+      if (!row.dokumentasiFileName && p.dokumentasiFileName) {
+        patch.dokumentasiFileName = p.dokumentasiFileName;
+      }
+      if (!row.dokumentasiFileUrl && p.dokumentasiFileUrl) {
+        patch.dokumentasiFileUrl = p.dokumentasiFileUrl;
+      }
+
+      if (Object.keys(patch).length > 0) {
+        await db.update(pekerjaan).set(patch).where(eq(pekerjaan.id, row.id));
+        backfilledCount += 1;
+      }
+    }
+    console.log(`Backfill kolom baru selesai: ${backfilledCount} baris diperbarui.`);
   }
+
+  // 6. Seed Pengajuan Perubahan oleh Operator (idempoten per item)
+  const existingPengajuanRows = await db
+    .select({
+      pekerjaanId: pengajuanPerubahan.pekerjaanId,
+      alasanPengajuan: pengajuanPerubahan.alasanPengajuan,
+      status: pengajuanPerubahan.status,
+    })
+    .from(pengajuanPerubahan);
+
+  const existingReasonKeys = new Set(
+    existingPengajuanRows.map(
+      (r) => `${r.pekerjaanId}::${r.alasanPengajuan}`
+    )
+  );
+  const pendingPkjIds = new Set(
+    existingPengajuanRows
+      .filter((r) => r.status === "MENUNGGU")
+      .map((r) => r.pekerjaanId)
+  );
+
+  const remapSnapshot = (
+    input: PekerjaanInput,
+    fallbackUserId: string
+  ): PekerjaanInput => ({
+    ...input,
+    instansiId: instansiMap[input.instansiId] ?? input.instansiId,
+    perusahaanId: perusahaanMap[input.perusahaanId] ?? input.perusahaanId,
+    gambar: (input.gambar ?? []).map((g) => ({
+      ...g,
+      uploadedBy: g.uploadedBy
+        ? userIdMap[g.uploadedBy] ?? g.uploadedBy
+        : fallbackUserId,
+    })),
+  });
+
+  let seededPengajuan = 0;
+  for (const item of demo.pengajuan) {
+    let targetPkjId = pkjMap[item.pekerjaanId];
+    let baseUpdatedAt = pkjUpdatedAtMap[item.pekerjaanId];
+
+    if (!targetPkjId) {
+      const [foundPkj] = await db
+        .select({ id: pekerjaan.id, updatedAt: pekerjaan.updatedAt })
+        .from(pekerjaan)
+        .where(
+          and(
+            eq(pekerjaan.nomer, item.dataSebelum.nomer),
+            isNull(pekerjaan.deletedAt)
+          )
+        )
+        .limit(1);
+      if (!foundPkj) continue;
+      targetPkjId = foundPkj.id;
+      baseUpdatedAt = foundPkj.updatedAt;
+    } else if (!baseUpdatedAt) {
+      const [foundPkj] = await db
+        .select({ updatedAt: pekerjaan.updatedAt })
+        .from(pekerjaan)
+        .where(eq(pekerjaan.id, targetPkjId))
+        .limit(1);
+      baseUpdatedAt = foundPkj?.updatedAt ?? new Date(item.baseUpdatedAt);
+    }
+
+    const reasonKey = `${targetPkjId}::${item.alasanPengajuan}`;
+    if (existingReasonKeys.has(reasonKey)) continue;
+    if (item.status === "MENUNGGU" && pendingPkjIds.has(targetPkjId)) continue;
+
+    const pengajuId = userIdMap[item.diajukanOleh] ?? op1Id;
+
+    await db.insert(pengajuanPerubahan).values({
+      pekerjaanId: targetPkjId,
+      tipe: item.tipe,
+      status: item.status,
+      diajukanOleh: pengajuId,
+      alasanPengajuan: item.alasanPengajuan,
+      dataSebelum: remapSnapshot(item.dataSebelum, pengajuId),
+      dataUsulan: item.dataUsulan
+        ? remapSnapshot(item.dataUsulan, pengajuId)
+        : null,
+      daftarPerubahan: item.daftarPerubahan,
+      baseUpdatedAt,
+      ditinjauOleh: item.ditinjauOleh ? userIdMap[item.ditinjauOleh] ?? adminId : null,
+      catatanAdmin: item.catatanAdmin,
+      ditinjauAt: item.ditinjauAt ? new Date(item.ditinjauAt) : null,
+      createdAt: new Date(item.createdAt),
+      updatedAt: new Date(item.updatedAt),
+    });
+
+    existingReasonKeys.add(reasonKey);
+    if (item.status === "MENUNGGU") pendingPkjIds.add(targetPkjId);
+    seededPengajuan += 1;
+  }
+  console.log(`Seed pengajuan perubahan selesai: ${seededPengajuan} data ditambahkan.`);
 
   console.log("Seeding selesai!");
   console.log("Akun Admin   : admin@sipekerja.go.id / Password123!");

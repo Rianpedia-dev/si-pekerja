@@ -18,12 +18,32 @@ import {
   pekerjaanInputSchema,
   quickProgresSchema,
 } from "@/lib/validators/pekerjaan";
-import type { PekerjaanInput, PekerjaanStatus } from "@/types/domain";
+import type {
+  PekerjaanInput,
+  PekerjaanKategori,
+  PekerjaanStatus,
+} from "@/types/domain";
 
-export async function generateNextNomorAction(): Promise<string> {
+function revalidatePekerjaanSurfaces(pekerjaanId?: string) {
+  revalidatePath("/");
+  revalidatePath("/data-pekerjaan");
+  revalidatePath("/dashboard");
+  revalidatePath("/pekerjaan");
+  if (pekerjaanId) revalidatePath(`/pekerjaan/${pekerjaanId}`);
+  revalidatePath("/notifikasi");
+}
+
+export async function generateNextNomorAction(
+  kategori?: PekerjaanKategori
+): Promise<string> {
   await requireServerSession();
   const settings = await getPengaturanSistem();
-  const prefix = settings.prefixNomorOtomatis || "PKJ-2026-";
+  const prefix =
+    kategori === "PENGADAAN_BARANG_JASA"
+      ? settings.prefixNomorPbj?.trim() || "PBJ-2026-"
+      : kategori === "REHAB_RENOVASI"
+        ? settings.prefixNomorRehab?.trim() || "RHN-2026-"
+        : settings.prefixNomorOtomatis || "PKJ-2026-";
   const rows = await db
     .select({ nomer: pekerjaan.nomer })
     .from(pekerjaan)
@@ -76,13 +96,17 @@ export async function createPekerjaanAction(rawInput: PekerjaanInput) {
   const [created] = await db
     .insert(pekerjaan)
     .values({
+      kategori: input.kategori,
       nomer: input.nomer,
       namaPekerjaan: input.namaPekerjaan,
       instansiId: input.instansiId,
       perusahaanId: input.perusahaanId,
+      nomorSpk: input.nomorSpk?.trim() || null,
       rabNominal: input.rabNominal.toFixed(2),
       rabFileName: input.rabFileName ?? null,
       rabFileUrl: input.rabFileUrl ?? null,
+      dokumentasiFileName: input.dokumentasiFileName ?? null,
+      dokumentasiFileUrl: input.dokumentasiFileUrl ?? null,
       nilaiKontrak: input.nilaiKontrak.toFixed(2),
       masaMulai: input.masaMulai,
       masaSelesai: input.masaSelesai,
@@ -120,9 +144,7 @@ export async function createPekerjaanAction(rawInput: PekerjaanInput) {
   });
 
   await syncDeadlineNotifications();
-  revalidatePath("/dashboard");
-  revalidatePath("/pekerjaan");
-  revalidatePath("/notifikasi");
+  revalidatePekerjaanSurfaces();
 
   return { ok: true as const, id: created.id };
 }
@@ -132,6 +154,14 @@ export async function updatePekerjaanAction(
   rawInput: PekerjaanInput
 ) {
   const { user } = await requireServerSession();
+  if (user.role !== "admin") {
+    return {
+      ok: false as const,
+      error:
+        "Operator hanya dapat menginput data. Untuk perubahan atau edit, silakan hubungi Administrator.",
+    };
+  }
+
   const [existing] = await db
     .select()
     .from(pekerjaan)
@@ -140,14 +170,6 @@ export async function updatePekerjaanAction(
 
   if (!existing) {
     return { ok: false as const, error: "Data pekerjaan tidak ditemukan." };
-  }
-
-  const isAdmin = user.role === "admin";
-  if (!isAdmin && existing.createdBy !== user.id) {
-    return {
-      ok: false as const,
-      error: "Anda hanya dapat mengubah pekerjaan yang Anda input sendiri.",
-    };
   }
 
   const parsed = pekerjaanInputSchema.safeParse(rawInput);
@@ -181,13 +203,17 @@ export async function updatePekerjaanAction(
   await db
     .update(pekerjaan)
     .set({
+      kategori: input.kategori,
       nomer: input.nomer,
       namaPekerjaan: input.namaPekerjaan,
       instansiId: input.instansiId,
       perusahaanId: input.perusahaanId,
+      nomorSpk: input.nomorSpk?.trim() || null,
       rabNominal: input.rabNominal.toFixed(2),
       rabFileName: input.rabFileName ?? null,
       rabFileUrl: input.rabFileUrl ?? null,
+      dokumentasiFileName: input.dokumentasiFileName ?? null,
+      dokumentasiFileUrl: input.dokumentasiFileUrl ?? null,
       nilaiKontrak: input.nilaiKontrak.toFixed(2),
       masaMulai: input.masaMulai,
       masaSelesai: input.masaSelesai,
@@ -235,10 +261,7 @@ export async function updatePekerjaanAction(
   }
 
   await syncDeadlineNotifications();
-  revalidatePath("/dashboard");
-  revalidatePath("/pekerjaan");
-  revalidatePath(`/pekerjaan/${id}`);
-  revalidatePath("/notifikasi");
+  revalidatePekerjaanSurfaces(id);
 
   return { ok: true as const, id };
 }
@@ -250,6 +273,14 @@ export async function quickUpdateProgresAction(params: {
   catatan: string;
 }) {
   const { user } = await requireServerSession();
+  if (user.role !== "admin") {
+    return {
+      ok: false as const,
+      error:
+        "Operator hanya dapat menginput data. Untuk perubahan bobot atau status, silakan hubungi Administrator.",
+    };
+  }
+
   const parsed = quickProgresSchema.safeParse({
     pekerjaanId: params.id,
     bobotBaru: params.bobotBaru,
@@ -273,10 +304,6 @@ export async function quickUpdateProgresAction(params: {
     return { ok: false as const, error: "Pekerjaan tidak ditemukan." };
   }
 
-  if (user.role !== "admin" && existing.createdBy !== user.id) {
-    return { ok: false as const, error: "Tidak memiliki izin mengubah data ini." };
-  }
-
   await db
     .update(pekerjaan)
     .set({
@@ -298,10 +325,7 @@ export async function quickUpdateProgresAction(params: {
   });
 
   await syncDeadlineNotifications();
-  revalidatePath("/dashboard");
-  revalidatePath("/pekerjaan");
-  revalidatePath(`/pekerjaan/${params.id}`);
-  revalidatePath("/notifikasi");
+  revalidatePekerjaanSurfaces(params.id);
 
   return { ok: true as const };
 }
@@ -326,8 +350,6 @@ export async function deletePekerjaanAction(id: string) {
     .set({ deletedAt: new Date(), updatedBy: user.id })
     .where(eq(pekerjaan.id, id));
 
-  revalidatePath("/dashboard");
-  revalidatePath("/pekerjaan");
-  revalidatePath("/notifikasi");
+  revalidatePekerjaanSurfaces();
   return { ok: true as const };
 }

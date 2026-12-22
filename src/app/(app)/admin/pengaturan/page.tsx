@@ -5,7 +5,6 @@ import { Building2, Plus, Save, Trash2 } from "lucide-react";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -39,15 +38,16 @@ export default function AdminPengaturanPage() {
   } = useAppStore();
 
   const [formState, setFormState] = React.useState(db.pengaturan);
+  const [prevPengaturan, setPrevPengaturan] = React.useState(db.pengaturan);
+  if (db.pengaturan !== prevPengaturan) {
+    setPrevPengaturan(db.pengaturan);
+    setFormState(db.pengaturan);
+  }
   const [newInsNama, setNewInsNama] = React.useState("");
   const [newInsKode, setNewInsKode] = React.useState("");
   const [newPerNama, setNewPerNama] = React.useState("");
   const [newPerKontak, setNewPerKontak] = React.useState("");
   const [newPerAlamat, setNewPerAlamat] = React.useState("");
-
-  React.useEffect(() => {
-    setFormState(db.pengaturan);
-  }, [db.pengaturan]);
 
   if (currentUser?.role !== "admin") {
     return <AccessDenied />;
@@ -133,20 +133,39 @@ export default function AdminPengaturanPage() {
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="prefixNomor">
-                    Prefix Auto-Generate Nomer
-                  </Label>
-                  <Input
-                    id="prefixNomor"
-                    value={formState.prefixNomorOtomatis}
-                    onChange={(e) =>
-                      setFormState((s) => ({
-                        ...s,
-                        prefixNomorOtomatis: e.target.value,
-                      }))
-                    }
-                  />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="prefixNomorPbj">
+                      Prefix No. Pengadaan (PBJ)
+                    </Label>
+                    <Input
+                      id="prefixNomorPbj"
+                      placeholder="PBJ-2026-"
+                      value={formState.prefixNomorPbj ?? "PBJ-2026-"}
+                      onChange={(e) =>
+                        setFormState((s) => ({
+                          ...s,
+                          prefixNomorPbj: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="prefixNomorRehab">
+                      Prefix No. Rehab &amp; Renovasi
+                    </Label>
+                    <Input
+                      id="prefixNomorRehab"
+                      placeholder="RHN-2026-"
+                      value={formState.prefixNomorRehab ?? "RHN-2026-"}
+                      onChange={(e) =>
+                        setFormState((s) => ({
+                          ...s,
+                          prefixNomorRehab: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between rounded-lg border border-border p-3">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
-import { proxy } from "@/proxy";
+import { proxy, config } from "@/proxy";
 
 describe("Next.js 16 proxy.ts route guard", () => {
   it("redirects unauthenticated requests to /login when session cookie is missing", async () => {
@@ -25,5 +25,20 @@ describe("Next.js 16 proxy.ts route guard", () => {
       })
     );
     expect(res.status).toBe(200);
+  });
+
+  it("melindungi route /pengajuan melalui matcher proxy", () => {
+    expect(config.matcher).toContain("/pengajuan/:path*");
+  });
+
+  it("tidak melindungi halaman publik root / dan data pekerjaan publik serta tetap melindungi route internal", () => {
+    expect(config.matcher).not.toContain("/");
+    expect(config.matcher).not.toContain("/:path*");
+    expect(config.matcher).not.toContain("/data-pekerjaan/:path*");
+    expect(config.matcher).toContain("/dashboard/:path*");
+    expect(config.matcher).toContain("/pekerjaan/:path*");
+    expect(config.matcher).toContain("/pengajuan/:path*");
+    expect(config.matcher).toContain("/notifikasi/:path*");
+    expect(config.matcher).toContain("/admin/:path*");
   });
 });

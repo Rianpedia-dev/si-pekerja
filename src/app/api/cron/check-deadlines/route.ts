@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { syncDeadlineNotifications } from "@/lib/db-queries";
+import { cleanupOrphanStorageFiles } from "@/lib/storage-cleanup";
 
 async function handleCron(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -10,9 +11,18 @@ async function handleCron(request: NextRequest) {
   }
 
   const created = await syncDeadlineNotifications();
+  let cleanedStorageFiles = 0;
+  try {
+    const cleanup = await cleanupOrphanStorageFiles();
+    cleanedStorageFiles = cleanup.deleted;
+  } catch (err) {
+    console.error("[Cron][StorageCleanup]", err);
+  }
+
   return NextResponse.json({
     ok: true,
     createdNotifications: created,
+    cleanedStorageFiles,
     checkedAt: new Date().toISOString(),
   });
 }
