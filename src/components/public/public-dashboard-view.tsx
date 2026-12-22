@@ -206,23 +206,23 @@ export function PublicDashboardView({
 
   return (
     <div className="flex min-w-0 flex-col gap-4 sm:gap-5 xl:gap-6">
-      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between md:items-end">
+      <div className="order-2 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between md:order-1 md:items-end">
         <Sheet open={openFilterSheet} onOpenChange={setOpenFilterSheet}>
           <SheetTrigger
             render={
               <Button
                 variant="outline"
-                className="relative h-11 w-full px-4 text-sm sm:w-auto md:hidden"
+                className="relative h-9 w-fit px-3 text-xs md:hidden"
                 aria-label={
                   activeFilterCount > 0
                     ? `Filter dashboard, ${activeFilterCount} filter aktif`
                     : "Filter dashboard"
                 }
               >
-                <SlidersHorizontal className="mr-2 size-4" />
+                <SlidersHorizontal className="mr-1.5 size-3.5" />
                 Filter
                 {activeFilterCount > 0 && (
-                  <span className="ml-2 flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
+                  <span className="ml-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
                     {activeFilterCount}
                   </span>
                 )}
@@ -473,7 +473,7 @@ export function PublicDashboardView({
         </div>
       </div>
 
-      <div className="grid min-w-0 grid-cols-2 gap-2.5 min-[420px]:gap-3 sm:gap-3.5 md:grid-cols-4 lg:gap-4 xl:gap-5">
+      <div className="order-1 grid min-w-0 grid-cols-2 gap-2.5 min-[420px]:gap-3 sm:gap-3.5 md:order-2 md:grid-cols-4 lg:gap-4 xl:gap-5">
         <Folder
           fullWidth
           className="min-w-0 xl:h-44 2xl:h-48 [&_p]:xl:text-3xl"
@@ -521,7 +521,7 @@ export function PublicDashboardView({
         />
       </div>
 
-      <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3 xl:gap-5">
+      <div className="order-3 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3 xl:gap-5">
         <TrafikChartCard
           className="min-w-0 md:col-span-2 xl:[&_[data-slot=card-title]]:text-base xl:[&_[data-slot=chart]]:h-[320px] 2xl:[&_[data-slot=chart]]:h-[340px]"
           pekerjaan={filteredPekerjaan}
@@ -533,7 +533,7 @@ export function PublicDashboardView({
         />
       </div>
 
-      <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3 xl:gap-5">
+      <div className="order-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3 xl:gap-5">
         <BobotProgresBarCard
           className="min-w-0 md:col-span-2 xl:[&_[data-slot=card-title]]:text-base xl:[&_[data-slot=chart]]:h-[320px] 2xl:[&_[data-slot=chart]]:h-[340px]"
           pekerjaan={filteredPekerjaan}
