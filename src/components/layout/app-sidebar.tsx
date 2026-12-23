@@ -139,7 +139,10 @@ export function AppSidebar() {
               href={isAdmin ? "/dashboard" : "/pekerjaan"}
               className="flex items-center gap-2.5 rounded-md px-1 py-0.5 transition-colors hover:bg-sidebar-accent/60 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
             >
-              <AppLogo size="md" />
+              <AppLogo
+                size="md"
+                className="group-data-[collapsible=icon]:h-6 group-data-[collapsible=icon]:max-w-9 group-data-[collapsible=icon]:px-0.5"
+              />
               <span className="text-[13px] font-bold leading-tight tracking-tight text-sidebar-foreground group-data-[collapsible=icon]:hidden">
                 {APP_NAME}
               </span>

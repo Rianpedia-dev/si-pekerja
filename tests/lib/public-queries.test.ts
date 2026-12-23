@@ -74,6 +74,12 @@ describe("public-queries", () => {
         instansiId: "ins-1",
         perusahaanId: "per-1",
         nomorSpk: "SPK/01/2026",
+        jaminanPelaksanaanFileUrl: "/api/files/dokumentasi/jp.pdf",
+        jaminanPemeliharaanFileUrl: null,
+        bpjsFileUrl: "/api/files/dokumentasi/bpjs.pdf",
+        noSpm: "SPM-01",
+        noSp2d: "SP2D-01",
+        bpjsKetenagakerjaanFileUrl: null,
         rabNominal: "1000000.00",
         rabFileUrl: "/api/files/rab/rahasia.pdf",
         dokumentasiFileUrl: null,
@@ -100,6 +106,7 @@ describe("public-queries", () => {
         createdAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     ]);
+    mockSelectQueue.push([]); // dokumentasi rows
 
     const data = await fetchPublicMonitoringData();
 
@@ -122,6 +129,12 @@ describe("public-queries", () => {
       instansiId: "ins-1",
       perusahaanId: "per-1",
       nomorSpk: "SPK/01/2026",
+      hasJaminanPelaksanaan: true,
+      hasJaminanPemeliharaan: false,
+      hasBpjs: true,
+      noSpm: "SPM-01",
+      noSp2d: "SP2D-01",
+      hasBpjsKetenagakerjaan: false,
       rabNominal: 1000000,
       nilaiKontrak: 950000,
       masaMulai: "2026-01-01",
@@ -146,6 +159,7 @@ describe("public-queries", () => {
   });
 
   it("handles empty data and falls back to default public thresholds", async () => {
+    mockSelectQueue.push([]);
     mockSelectQueue.push([]);
     mockSelectQueue.push([]);
     mockSelectQueue.push([]);

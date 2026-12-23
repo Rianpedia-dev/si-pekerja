@@ -4,7 +4,7 @@ import { admin } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/db";
 import * as authSchema from "@/db/auth-schema";
-import { ac, adminRole, operatorRole } from "@/lib/permissions";
+import { ac, adminRole, observerRole, operatorRole } from "@/lib/permissions";
 import { resolveAuthOrigins } from "@/lib/auth-origins";
 
 const authOrigins = resolveAuthOrigins();
@@ -32,6 +32,7 @@ export const auth = betterAuth({
       roles: {
         admin: adminRole,
         operator: operatorRole,
+        observer: observerRole,
       },
       defaultRole: "operator",
       adminRoles: ["admin"],

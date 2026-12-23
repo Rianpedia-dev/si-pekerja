@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   FileText,
   ImagePlus,
@@ -47,9 +48,14 @@ import { useAppStore } from "@/components/providers/app-store";
 import { isOfflineBrowser, toFriendlyActionError } from "@/lib/error-utils";
 import { DeadlineBadge } from "@/components/shared/badges";
 import { computeDeadlineInfo, toISODate } from "@/lib/deadline";
-import { diffPekerjaan, pekerjaanToInput } from "@/lib/diff-pekerjaan";
+import {
+  diffPekerjaan,
+  getEffectiveDokumentasi,
+  pekerjaanToInput,
+} from "@/lib/diff-pekerjaan";
 import {
   formatAngkaID,
+  formatFileSize,
   formatRupiah,
   KATEGORI_META,
   parseAngkaID,
@@ -58,6 +64,7 @@ import {
 } from "@/lib/format";
 import type {
   Pekerjaan,
+  PekerjaanDokumentasi,
   PekerjaanGambar,
   PekerjaanKategori,
   PekerjaanStatus,
@@ -80,6 +87,12 @@ const pekerjaanSchema = z
     instansiId: z.string().min(1, "Pilih instansi terkait"),
     perusahaanId: z.string().min(1, "Pilih perusahaan pelaksana"),
     nomorSpk: z.string().trim().max(100, "Maksimal 100 karakter").optional(),
+    jaminanPelaksanaan: z.string().trim().max(150, "Maksimal 150 karakter").optional(),
+    jaminanPemeliharaan: z.string().trim().max(150, "Maksimal 150 karakter").optional(),
+    bpjs: z.string().trim().max(150, "Maksimal 150 karakter").optional(),
+    noSpm: z.string().trim().max(150, "Maksimal 150 karakter").optional(),
+    noSp2d: z.string().trim().max(150, "Maksimal 150 karakter").optional(),
+    bpjsKetenagakerjaan: z.string().trim().max(150, "Maksimal 150 karakter").optional(),
     rabNominal: z.number().min(0, "RAB tidak boleh negatif"),
     nilaiKontrak: z.number().min(0, "Nilai tidak boleh negatif"),
     masaMulai: z.string().min(1, "Tanggal mulai wajib diisi"),
@@ -152,18 +165,67 @@ export function PekerjaanForm({
   const [rabFileUrl, setRabFileUrl] = React.useState<string | null>(
     initialData?.rabFileUrl ?? null
   );
-  const [dokumentasiFileName, setDokumentasiFileName] = React.useState<
-    string | null
-  >(initialData?.dokumentasiFileName ?? null);
-  const [dokumentasiFileUrl, setDokumentasiFileUrl] = React.useState<
-    string | null
-  >(initialData?.dokumentasiFileUrl ?? null);
+  const [dokumentasiList, setDokumentasiList] = React.useState<
+    Omit<PekerjaanDokumentasi, "pekerjaanId">[]
+  >(() =>
+    initialData
+      ? getEffectiveDokumentasi(initialData).map((d) => ({
+          id: d.id,
+          fileUrl: d.fileUrl,
+          fileName: d.fileName,
+          mimeType: d.mimeType,
+          fileSize: d.fileSize,
+          urutan: d.urutan,
+          uploadedBy: d.uploadedBy,
+          createdAt: d.createdAt,
+        }))
+      : []
+  );
 
   const [alasanPengajuan, setAlasanPengajuan] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [uploadingImage, setUploadingImage] = React.useState(false);
+  const [imageUploadProgress, setImageUploadProgress] = React.useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [uploadingRab, setUploadingRab] = React.useState(false);
   const [uploadingDokumentasi, setUploadingDokumentasi] = React.useState(false);
+  const [dokUploadProgress, setDokUploadProgress] = React.useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+
+  type LampiranKey =
+    | "jaminanPelaksanaan"
+    | "jaminanPemeliharaan"
+    | "bpjs"
+    | "bpjsKetenagakerjaan";
+
+  const [lampiranFiles, setLampiranFiles] = React.useState<
+    Record<LampiranKey, { name: string | null; url: string | null }>
+  >(() => ({
+    jaminanPelaksanaan: {
+      name: initialData?.jaminanPelaksanaanFileName ?? null,
+      url: initialData?.jaminanPelaksanaanFileUrl ?? null,
+    },
+    jaminanPemeliharaan: {
+      name: initialData?.jaminanPemeliharaanFileName ?? null,
+      url: initialData?.jaminanPemeliharaanFileUrl ?? null,
+    },
+    bpjs: {
+      name: initialData?.bpjsFileName ?? null,
+      url: initialData?.bpjsFileUrl ?? null,
+    },
+    bpjsKetenagakerjaan: {
+      name: initialData?.bpjsKetenagakerjaanFileName ?? null,
+      url: initialData?.bpjsKetenagakerjaanFileUrl ?? null,
+    },
+  }));
+  const [uploadingLampiran, setUploadingLampiran] = React.useState<
+    Partial<Record<LampiranKey, boolean>>
+  >({});
+  const isAnyLampiranUploading = Object.values(uploadingLampiran).some(Boolean);
 
   const instansiItems = React.useMemo(
     () => db.instansi.map((ins) => ({ value: ins.id, label: ins.nama })),
@@ -206,6 +268,12 @@ export function PekerjaanForm({
       instansiId: initialData?.instansiId ?? db.instansi[0]?.id ?? "",
       perusahaanId: initialData?.perusahaanId ?? db.perusahaan[0]?.id ?? "",
       nomorSpk: initialData?.nomorSpk ?? "",
+      jaminanPelaksanaan: initialData?.jaminanPelaksanaan ?? "",
+      jaminanPemeliharaan: initialData?.jaminanPemeliharaan ?? "",
+      bpjs: initialData?.bpjs ?? "",
+      noSpm: initialData?.noSpm ?? "",
+      noSp2d: initialData?.noSp2d ?? "",
+      bpjsKetenagakerjaan: initialData?.bpjsKetenagakerjaan ?? "",
       rabNominal: initialData?.rabNominal ?? 0,
       nilaiKontrak: initialData?.nilaiKontrak ?? 0,
       masaMulai: initialData?.masaMulai ?? today,
@@ -252,8 +320,8 @@ export function PekerjaanForm({
             values,
             rabFileName,
             rabFileUrl,
-            dokumentasiFileName,
-            dokumentasiFileUrl,
+            dokumentasiList,
+            lampiranFiles,
             gambarList,
             savedAt: new Date().toISOString(),
           })
@@ -263,14 +331,7 @@ export function PekerjaanForm({
         // ignore quota errors
       }
     },
-    [
-      draftKey,
-      rabFileName,
-      rabFileUrl,
-      dokumentasiFileName,
-      dokumentasiFileUrl,
-      gambarList,
-    ]
+    [draftKey, rabFileName, rabFileUrl, dokumentasiList, lampiranFiles, gambarList]
   );
 
   const clearDraftLocally = React.useCallback(() => {
@@ -292,6 +353,11 @@ export function PekerjaanForm({
         rabFileUrl?: string | null;
         dokumentasiFileName?: string | null;
         dokumentasiFileUrl?: string | null;
+        dokumentasiList?: Omit<PekerjaanDokumentasi, "pekerjaanId">[];
+        lampiranFiles?: Record<
+          LampiranKey,
+          { name: string | null; url: string | null }
+        >;
         gambarList?: Omit<PekerjaanGambar, "pekerjaanId">[];
       };
       if (parsed.values) {
@@ -299,13 +365,26 @@ export function PekerjaanForm({
       }
       if (parsed.rabFileName !== undefined) setRabFileName(parsed.rabFileName);
       if (parsed.rabFileUrl !== undefined) setRabFileUrl(parsed.rabFileUrl);
-      if (parsed.dokumentasiFileName !== undefined) {
-        setDokumentasiFileName(parsed.dokumentasiFileName);
-      }
-      if (parsed.dokumentasiFileUrl !== undefined) {
-        setDokumentasiFileUrl(parsed.dokumentasiFileUrl);
+      if (Array.isArray(parsed.dokumentasiList)) {
+        setDokumentasiList(parsed.dokumentasiList);
+      } else if (parsed.dokumentasiFileUrl) {
+        setDokumentasiList([
+          {
+            id: `draft-dok-${Date.now()}`,
+            fileUrl: parsed.dokumentasiFileUrl,
+            fileName: parsed.dokumentasiFileName ?? "dokumentasi",
+            mimeType: "application/octet-stream",
+            fileSize: 0,
+            urutan: 1,
+            uploadedBy: currentUser.id,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
       }
       if (Array.isArray(parsed.gambarList)) setGambarList(parsed.gambarList);
+      if (parsed.lampiranFiles && typeof parsed.lampiranFiles === "object") {
+        setLampiranFiles((prev) => ({ ...prev, ...parsed.lampiranFiles }));
+      }
       clearDraftLocally();
       toast.success("Draft formulir berhasil dipulihkan.");
     } catch {
@@ -419,48 +498,186 @@ export function PekerjaanForm({
       return;
     }
 
-    const remaining = 10 - gambarList.length;
-    if (remaining <= 0) {
-      toast.error("Maksimal 10 foto dokumentasi per pekerjaan.");
-      return;
-    }
-
     setUploadingImage(true);
+    setImageUploadProgress({ done: 0, total: files.length });
+    let successCount = 0;
+    let failCount = 0;
     try {
-      for (const rawFile of files.slice(0, remaining)) {
-        const file = await normalizeImageForWeb(rawFile);
-        const fd = new FormData();
-        fd.append("file", file);
-        fd.append("kind", "image");
+      for (const rawFile of files) {
+        try {
+          const file = await normalizeImageForWeb(rawFile);
+          const fd = new FormData();
+          fd.append("file", file);
+          fd.append("kind", "image");
 
-        const res = await fetch("/api/upload", { method: "POST", body: fd });
-        const json = await parseUploadResponse(res);
+          const res = await fetch("/api/upload", { method: "POST", body: fd });
+          const json = await parseUploadResponse(res);
 
-        if (!res.ok || !json.fileUrl) {
-          toast.error(json.error || `Gagal mengunggah ${file.name}.`);
-          continue;
+          if (!res.ok || !json.fileUrl) {
+            failCount += 1;
+            if (failCount <= 3) {
+              toast.error(json.error || `Gagal mengunggah ${file.name}.`);
+            }
+            continue;
+          }
+
+          successCount += 1;
+          setGambarList((prev) => [
+            ...prev,
+            {
+              id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              fileUrl: json.fileUrl!,
+              fileName: json.fileName ?? file.name,
+              mimeType: json.mimeType ?? file.type,
+              fileSize: json.fileSize ?? file.size,
+              caption: "",
+              urutan: prev.length + 1,
+              uploadedBy: currentUser.id,
+              createdAt: new Date().toISOString(),
+            },
+          ]);
+        } catch {
+          failCount += 1;
+        } finally {
+          setImageUploadProgress((prev) =>
+            prev ? { done: prev.done + 1, total: prev.total } : null
+          );
         }
+      }
 
-        setGambarList((prev) => [
-          ...prev,
-          {
-            id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            fileUrl: json.fileUrl!,
-            fileName: json.fileName ?? file.name,
-            mimeType: json.mimeType ?? file.type,
-            fileSize: json.fileSize ?? file.size,
-            caption: "",
-            urutan: prev.length + 1,
-            uploadedBy: currentUser.id,
-            createdAt: new Date().toISOString(),
-          },
-        ]);
+      if (successCount > 0 && failCount === 0) {
+        toast.success(`${successCount} foto berhasil diunggah.`);
+      } else if (successCount > 0 && failCount > 0) {
+        toast.warning(
+          `${successCount} foto berhasil diunggah, ${failCount} foto gagal.`
+        );
+      } else if (failCount > 3) {
+        toast.error(`Gagal mengunggah ${failCount} foto.`);
       }
     } catch (err) {
       toast.error(toFriendlyActionError(err).error);
     } finally {
       setUploadingImage(false);
+      setImageUploadProgress(null);
     }
+  };
+
+  const handleLampiranFileUpload = async (
+    key: LampiranKey,
+    label: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (isOfflineBrowser()) {
+      toast.info(
+        `Koneksi internet terputus. Unggah file ${label} membutuhkan internet.`
+      );
+      return;
+    }
+
+    setUploadingLampiran((prev) => ({ ...prev, [key]: true }));
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("kind", "dokumentasi");
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const json = await parseUploadResponse(res);
+      if (!res.ok || !json.fileUrl) {
+        toast.error(json.error || `Gagal mengunggah file ${label}.`);
+        return;
+      }
+      setLampiranFiles((prev) => ({
+        ...prev,
+        [key]: { name: json.fileName ?? file.name, url: json.fileUrl! },
+      }));
+      toast.success(`${label} "${file.name}" berhasil diunggah.`);
+    } catch (err) {
+      toast.error(toFriendlyActionError(err).error);
+    } finally {
+      setUploadingLampiran((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+
+  const renderLampiranField = (key: LampiranKey, label: string) => {
+    const item = lampiranFiles[key];
+    const busy = Boolean(uploadingLampiran[key]);
+    const inputId = `lampiranFile-${key}`;
+    return (
+      <div className="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <FileText className="size-5 shrink-0 text-primary" />
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-foreground flex items-center gap-1.5 break-words">
+              <span>{label}</span>
+              {item.url && (
+                <CheckCircle2 className="size-3.5 text-emerald-600 shrink-0" />
+              )}
+            </p>
+            {item.name ? (
+              item.url && !item.url.startsWith("#") ? (
+                <a
+                  href={item.url}
+                  download={item.name}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block truncate text-[11px] text-primary hover:underline"
+                >
+                  Terlampir: {item.name}
+                </a>
+              ) : (
+                <p className="truncate text-[11px] text-muted-foreground">
+                  Terlampir: {item.name}
+                </p>
+              )
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                PDF, DOC/DOCX, XLS/XLSX, atau gambar
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center justify-end gap-2">
+          {item.name && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-rose-600 h-7 text-xs"
+              onClick={() =>
+                setLampiranFiles((prev) => ({
+                  ...prev,
+                  [key]: { name: null, url: null },
+                }))
+              }
+            >
+              Hapus
+            </Button>
+          )}
+          <Label
+            htmlFor={inputId}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-muted"
+          >
+            {busy ? (
+              <SquareLoader size="xs" className="mr-0.5" />
+            ) : (
+              <Upload className="size-3.5" />
+            )}
+            Pilih File
+          </Label>
+          <input
+            id={inputId}
+            type="file"
+            accept=".pdf,.doc,.docx,.xls,.xlsx,image/*,.heic,.heif,.avif"
+            className="sr-only"
+            disabled={busy}
+            onChange={(e) => void handleLampiranFileUpload(key, label, e)}
+          />
+        </div>
+      </div>
+    );
   };
 
   const handleRabFileUpload = async (
@@ -501,9 +718,9 @@ export function PekerjaanForm({
   const handleDokumentasiFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
+    if (files.length === 0) return;
 
     if (isOfflineBrowser()) {
       toast.info(
@@ -513,23 +730,68 @@ export function PekerjaanForm({
     }
 
     setUploadingDokumentasi(true);
+    setDokUploadProgress({ done: 0, total: files.length });
+    let successCount = 0;
+    let failCount = 0;
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("kind", "dokumentasi");
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const json = await parseUploadResponse(res);
-      if (!res.ok || !json.fileUrl) {
-        toast.error(json.error || "Gagal mengunggah lampiran dokumentasi.");
-        return;
+      for (const file of files) {
+        try {
+          const fd = new FormData();
+          fd.append("file", file);
+          fd.append("kind", "dokumentasi");
+          const res = await fetch("/api/upload", { method: "POST", body: fd });
+          const json = await parseUploadResponse(res);
+          if (!res.ok || !json.fileUrl) {
+            failCount += 1;
+            if (failCount <= 3) {
+              toast.error(
+                json.error || `Gagal mengunggah dokumentasi ${file.name}.`
+              );
+            }
+            continue;
+          }
+          successCount += 1;
+          setDokumentasiList((prev) => [
+            ...prev,
+            {
+              id: `dok-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              fileUrl: json.fileUrl!,
+              fileName: json.fileName ?? file.name,
+              mimeType:
+                json.mimeType ?? file.type ?? "application/octet-stream",
+              fileSize: json.fileSize ?? file.size,
+              urutan: prev.length + 1,
+              uploadedBy: currentUser.id,
+              createdAt: new Date().toISOString(),
+            },
+          ]);
+        } catch {
+          failCount += 1;
+        } finally {
+          setDokUploadProgress((prev) =>
+            prev ? { done: prev.done + 1, total: prev.total } : null
+          );
+        }
       }
-      setDokumentasiFileName(json.fileName ?? file.name);
-      setDokumentasiFileUrl(json.fileUrl);
-      toast.success(`Dokumentasi "${file.name}" berhasil diunggah.`);
+
+      if (successCount > 0 && failCount === 0) {
+        toast.success(
+          successCount === 1
+            ? `Dokumentasi "${files[0].name}" berhasil diunggah.`
+            : `${successCount} file dokumentasi berhasil diunggah.`
+        );
+      } else if (successCount > 0 && failCount > 0) {
+        toast.warning(
+          `${successCount} file berhasil diunggah, ${failCount} file gagal.`
+        );
+      } else if (failCount > 3) {
+        toast.error(`Gagal mengunggah ${failCount} file dokumentasi.`);
+      }
     } catch (err) {
       toast.error(toFriendlyActionError(err).error);
     } finally {
       setUploadingDokumentasi(false);
+      setDokUploadProgress(null);
     }
   };
 
@@ -581,12 +843,27 @@ export function PekerjaanForm({
       const payload = {
         ...values,
         nomorSpk: values.nomorSpk?.trim() || null,
+        jaminanPelaksanaan: values.jaminanPelaksanaan?.trim() || null,
+        jaminanPelaksanaanFileName: lampiranFiles.jaminanPelaksanaan.name,
+        jaminanPelaksanaanFileUrl: lampiranFiles.jaminanPelaksanaan.url,
+        jaminanPemeliharaan: values.jaminanPemeliharaan?.trim() || null,
+        jaminanPemeliharaanFileName: lampiranFiles.jaminanPemeliharaan.name,
+        jaminanPemeliharaanFileUrl: lampiranFiles.jaminanPemeliharaan.url,
+        bpjs: values.bpjs?.trim() || null,
+        bpjsFileName: lampiranFiles.bpjs.name,
+        bpjsFileUrl: lampiranFiles.bpjs.url,
+        noSpm: values.noSpm?.trim() || null,
+        noSp2d: values.noSp2d?.trim() || null,
+        bpjsKetenagakerjaan: values.bpjsKetenagakerjaan?.trim() || null,
+        bpjsKetenagakerjaanFileName: lampiranFiles.bpjsKetenagakerjaan.name,
+        bpjsKetenagakerjaanFileUrl: lampiranFiles.bpjsKetenagakerjaan.url,
         keterangan: values.keterangan ?? "",
         rabFileName,
         rabFileUrl,
-        dokumentasiFileName,
-        dokumentasiFileUrl,
+        dokumentasiFileName: dokumentasiList[0]?.fileName ?? null,
+        dokumentasiFileUrl: dokumentasiList[0]?.fileUrl ?? null,
         gambar: gambarList,
+        dokumentasi: dokumentasiList,
       };
 
       if (mode === "create") {
@@ -694,7 +971,8 @@ export function PekerjaanForm({
               submitting ||
               uploadingImage ||
               uploadingRab ||
-              uploadingDokumentasi
+              uploadingDokumentasi ||
+              isAnyLampiranUploading
             }
           >
             {submitting ? (
@@ -1098,7 +1376,9 @@ export function PekerjaanForm({
                   Gambar
                 </CardTitle>
                 <span className="text-xs font-medium text-muted-foreground">
-                  {gambarList.length}/10 foto
+                  {imageUploadProgress
+                    ? `Mengunggah ${imageUploadProgress.done}/${imageUploadProgress.total}…`
+                    : `${gambarList.length} foto`}
                 </span>
               </div>
             </CardHeader>
@@ -1178,49 +1458,32 @@ export function PekerjaanForm({
 
           <Card>
             <CardHeader>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
                   <FileText className="size-4 text-primary" />
                   Dokumentasi (Lampiran)
                 </CardTitle>
-                {dokumentasiFileUrl && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                    <CheckCircle2 className="size-3.5" />
-                    Terunggah
-                  </span>
-                )}
+                <span className="text-xs font-medium text-muted-foreground">
+                  {dokUploadProgress
+                    ? `Mengunggah ${dokUploadProgress.done}/${dokUploadProgress.total}…`
+                    : `${dokumentasiList.length} file`}
+                </span>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
               <div className="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-muted/30 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <FileText className="size-5 shrink-0 text-primary" />
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-foreground break-words">
-                      File Dokumentasi
+                      Tambah File Dokumentasi
                     </p>
-                    {dokumentasiFileName && (
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        Terlampir: {dokumentasiFileName}
-                      </p>
-                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      Bisa pilih banyak file sekaligus (PDF, DOC/DOCX, XLS/XLSX, atau gambar).
+                    </p>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center justify-end gap-2">
-                  {dokumentasiFileName && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-rose-600 h-7 text-xs"
-                      onClick={() => {
-                        setDokumentasiFileName(null);
-                        setDokumentasiFileUrl(null);
-                      }}
-                    >
-                      Hapus
-                    </Button>
-                  )}
                   <Label
                     htmlFor="dokumentasiFile"
                     className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium hover:bg-muted"
@@ -1235,11 +1498,139 @@ export function PekerjaanForm({
                   <input
                     id="dokumentasiFile"
                     type="file"
+                    multiple
                     accept=".pdf,.doc,.docx,.xls,.xlsx,image/*,.heic,.heif,.avif"
                     className="sr-only"
                     disabled={uploadingDokumentasi}
                     onChange={handleDokumentasiFileUpload}
                   />
+                </div>
+              </div>
+
+              {dokumentasiList.length > 0 && (
+                <div className="divide-y divide-border rounded-lg border border-border bg-card">
+                  {dokumentasiList.map((dok) => (
+                    <div
+                      key={dok.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <FileText className="size-4 shrink-0 text-primary" />
+                        <div className="min-w-0">
+                          <a
+                            href={dok.fileUrl}
+                            download={dok.fileName}
+                            target={
+                              dok.fileUrl.startsWith("#") ? undefined : "_blank"
+                            }
+                            rel="noreferrer"
+                            className="block truncate text-xs font-medium text-foreground hover:text-primary hover:underline"
+                          >
+                            {dok.fileName}
+                          </a>
+                          {dok.fileSize > 0 && (
+                            <p className="text-[10.5px] text-muted-foreground">
+                              {formatFileSize(dok.fileSize)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {!dok.fileUrl.startsWith("#") && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 text-muted-foreground hover:text-foreground"
+                            aria-label={`Unduh ${dok.fileName}`}
+                            render={
+                              <a
+                                href={dok.fileUrl}
+                                download={dok.fileName}
+                                target="_blank"
+                                rel="noreferrer"
+                              />
+                            }
+                          >
+                            <Download className="size-3.5" />
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50"
+                          aria-label={`Hapus ${dok.fileName}`}
+                          onClick={() =>
+                            setDokumentasiList((prev) =>
+                              prev.filter((item) => item.id !== dok.id)
+                            )
+                          }
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">
+                Jaminan, BPJS &amp; Administrasi Pembayaran
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {renderLampiranField(
+                  "jaminanPelaksanaan",
+                  "Jaminan Pelaksanaan"
+                )}
+                {renderLampiranField(
+                  "jaminanPemeliharaan",
+                  "Jaminan Pemeliharaan"
+                )}
+                {renderLampiranField("bpjs", "BPJS")}
+                {renderLampiranField(
+                  "bpjsKetenagakerjaan",
+                  "BPJS Ketenagakerjaan"
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="noSpm">No. SPM</Label>
+                  <Input
+                    id="noSpm"
+                    placeholder="Nomor SPM"
+                    className="h-10 md:h-9 text-base md:text-sm"
+                    maxLength={150}
+                    {...form.register("noSpm")}
+                  />
+                  {form.formState.errors.noSpm && (
+                    <p className="text-xs text-rose-600">
+                      {form.formState.errors.noSpm.message}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="noSp2d">No. SP2D</Label>
+                  <Input
+                    id="noSp2d"
+                    placeholder="Nomor SP2D"
+                    className="h-10 md:h-9 text-base md:text-sm"
+                    maxLength={150}
+                    {...form.register("noSp2d")}
+                  />
+                  {form.formState.errors.noSp2d && (
+                    <p className="text-xs text-rose-600">
+                      {form.formState.errors.noSp2d.message}
+                    </p>
+                  )}
                 </div>
               </div>
             </CardContent>

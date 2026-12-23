@@ -90,7 +90,14 @@ const sampleExportData = {
       perusahaanId: "per-1",
       perusahaanNama: "PT Karya Jaya",
       nomorSpk: "SPK/001/2026",
+      jaminanPelaksanaanFileUrl: "/api/files/dokumentasi/jp.pdf",
+      jaminanPemeliharaanFileUrl: "/api/files/dokumentasi/jpem.pdf",
+      bpjsFileUrl: "/api/files/dokumentasi/bpjs.pdf",
+      noSpm: "SPM-001",
+      noSp2d: "SP2D-001",
+      bpjsKetenagakerjaanFileUrl: "/api/files/dokumentasi/bpjstk.pdf",
       gambarCount: 2,
+      dokumentasiCount: 1,
       rabNominal: 500_000_000,
       rabFileName: "rab.pdf",
       rabFileUrl: "/api/files/rab/rab.pdf",
@@ -101,6 +108,7 @@ const sampleExportData = {
       masaSelesai: "2026-03-01",
       bobotProgres: 80,
       status: "BERJALAN" as const,
+      keterangan: "Catatan uji",
       deadline: {
         sisaHari: -2,
         durasiHari: 60,
@@ -119,7 +127,14 @@ const sampleExportData = {
       perusahaanId: "per-1",
       perusahaanNama: "PT Tekno",
       nomorSpk: "SPK/002/2026",
+      jaminanPelaksanaanFileUrl: null,
+      jaminanPemeliharaanFileUrl: null,
+      bpjsFileUrl: null,
+      noSpm: null,
+      noSp2d: null,
+      bpjsKetenagakerjaanFileUrl: null,
       gambarCount: 0,
+      dokumentasiCount: 0,
       rabNominal: 200_000_000,
       rabFileName: null,
       rabFileUrl: null,
@@ -211,9 +226,11 @@ describe("API Export (Excel & PDF) and Cron", () => {
       expect(forbidden.status).toBe(403);
     });
 
-    it("generates a multi-sheet .xlsx workbook separated by kategori", async () => {
+    it("generates a multi-sheet .xlsx workbook with summaries, formulas, and standardized labels", async () => {
       const res = await excelGET(
-        new NextRequest("http://localhost:3000/api/export/excel?status=BERJALAN")
+        new NextRequest(
+          "http://localhost:3000/api/export/excel?status=BERJALAN&excludeDraft=1"
+        )
       );
       expect(res.status).toBe(200);
       expect(res.headers.get("Content-Type")).toContain("spreadsheetml.sheet");
@@ -227,23 +244,95 @@ describe("API Export (Excel & PDF) and Cron", () => {
         "Pengadaan Barang & Jasa",
         "Rehab & Renovasi",
         "Ringkasan per Instansi",
+        "Ringkasan per Perusahaan",
+        "Ringkasan Kategori & Status",
       ]);
 
       const sheet1 = wb.getWorksheet("Rekap Gabungan")!;
+      expect(sheet1.pageSetup.orientation).toBe("landscape");
+      expect(sheet1.pageSetup.fitToWidth).toBe(1);
+      expect(String(sheet1.getRow(2).getCell(3).value ?? sheet1.getRow(2).getCell(1).value)).toContain(
+        "Tanpa Draft"
+      );
       expect(sheet1.getRow(5).getCell(2).value).toBe("Rehab & Renovasi");
       expect(sheet1.getRow(5).getCell(3).value).toBe("RHN-2026-001");
       expect(sheet1.getRow(5).getCell(7).value).toBe(500_000_000);
-      expect(sheet1.getRow(5).getCell(8).value).toBe("Sudah");
+      expect(sheet1.getRow(5).getCell(8).value).toBe("Lengkap");
       expect(sheet1.getRow(5).getCell(10).value).toBe("SPK/001/2026");
-      expect(sheet1.getRow(5).getCell(18).value).toBe("Lengkap");
-      expect(sheet1.getRow(7).getCell(7).value).toBe(700_000_000);
-      expect(sheet1.getRow(7).getCell(11).value).toBe(670_000_000);
+      expect(sheet1.getRow(5).getCell(11).value).toBe(480_000_000);
+      expect(sheet1.getRow(5).getCell(12).value).toMatchObject({
+        formula: "G5-K5",
+        result: 20_000_000,
+      });
+      expect(sheet1.getRow(5).getCell(19).value).toBe("Lengkap");
+      expect(sheet1.getRow(5).getCell(20).value).toBe("Lengkap");
+      expect(sheet1.getRow(5).getCell(21).value).toBe("Lengkap");
+      expect(sheet1.getRow(5).getCell(22).value).toBe("Lengkap");
+      expect(sheet1.getRow(5).getCell(23).value).toBe("SPM-001");
+      expect(sheet1.getRow(5).getCell(24).value).toBe("SP2D-001");
+      expect(sheet1.getRow(5).getCell(25).value).toBe("Lengkap");
+      expect(sheet1.getRow(5).getCell(26).value).toBe("Catatan uji");
+      expect(sheet1.getRow(7).getCell(7).value).toMatchObject({
+        formula: "SUM(G5:G6)",
+        result: 700_000_000,
+      });
+      expect(sheet1.getRow(7).getCell(11).value).toMatchObject({
+        formula: "SUM(K5:K6)",
+        result: 670_000_000,
+      });
+      expect(sheet1.getRow(7).getCell(12).value).toMatchObject({
+        formula: "SUM(L5:L6)",
+        result: 30_000_000,
+      });
+      expect(sheet1.getRow(7).getCell(17).value).toMatchObject({
+        formula: "AVERAGE(Q5:Q6)",
+        result: 0.6,
+      });
 
       const sheetPbj = wb.getWorksheet("Pengadaan Barang & Jasa")!;
       expect(sheetPbj.getRow(5).getCell(3).value).toBe("PBJ-2026-001");
 
       const sheetRehab = wb.getWorksheet("Rehab & Renovasi")!;
       expect(sheetRehab.getRow(5).getCell(3).value).toBe("RHN-2026-001");
+
+      const sheetPerusahaan = wb.getWorksheet("Ringkasan per Perusahaan")!;
+      expect(sheetPerusahaan.getRow(5).getCell(1).value).toBe("PT Karya Jaya");
+      expect(sheetPerusahaan.getRow(5).getCell(2).value).toBe(2);
+
+      const sheetKs = wb.getWorksheet("Ringkasan Kategori & Status")!;
+      expect(sheetKs.getRow(4).getCell(1).value).toBe("Ringkasan per Kategori");
+    });
+
+    it("auto-fits column widths and row heights for long text values", async () => {
+      const longName =
+        "Pembangunan Gedung Laboratorium Terpadu dan Ruang Layanan Publik Multi-Lantai Tahap Akhir Tahun Anggaran 2026";
+      const longInstansi = "Badan Pengelolaan Keuangan dan Aset Daerah Provinsi";
+      mockQueryFiltered.mockResolvedValueOnce({
+        settings: sampleExportData.settings,
+        rows: [
+          {
+            ...sampleExportData.rows[0],
+            namaPekerjaan: longName,
+            instansiNama: longInstansi,
+          },
+        ],
+      });
+
+      const res = await excelGET(
+        new NextRequest("http://localhost:3000/api/export/excel")
+      );
+      expect(res.status).toBe(200);
+
+      const buf = Buffer.from(await res.arrayBuffer());
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buf as unknown as ArrayBuffer);
+
+      const sheet = wb.getWorksheet("Rekap Gabungan")!;
+      expect(sheet.getColumn(4).width).toBe(64);
+      expect(sheet.getColumn(5).width!).toBeGreaterThanOrEqual(
+        longInstansi.length
+      );
+      expect(sheet.getRow(5).height!).toBeGreaterThanOrEqual(37);
     });
   });
 

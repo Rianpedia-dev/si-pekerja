@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -76,6 +77,7 @@ import { DeadlineBadge, StatusBadge } from "@/components/shared/badges";
 import { PdfPreviewDialog } from "@/components/pekerjaan/pdf-preview-dialog";
 import { useAppStore } from "@/components/providers/app-store";
 import { computeDeadlineInfo, needsAttention } from "@/lib/deadline";
+import { getEffectiveDokumentasi } from "@/lib/diff-pekerjaan";
 import {
   DEADLINE_META,
   formatPersen,
@@ -149,6 +151,7 @@ function PekerjaanListContent() {
     []
   );
 
+  const [draftTab, setDraftTab] = React.useState<"AKTIF" | "DRAFT">("AKTIF");
   const [search, setSearch] = React.useState("");
   const [instansiFilter, setInstansiFilter] = React.useState("ALL");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
@@ -173,15 +176,28 @@ function PekerjaanListContent() {
     ],
     [db.instansi]
   );
+  const nonDraftStatusOptions = React.useMemo(
+    () => STATUS_OPTIONS.filter((st) => st !== "DRAFT"),
+    []
+  );
   const statusItems = React.useMemo(
     () => [
       { value: "ALL", label: "Semua" },
-      ...STATUS_OPTIONS.map((st) => ({
+      ...nonDraftStatusOptions.map((st) => ({
         value: st,
         label: STATUS_META[st].label,
       })),
     ],
-    []
+    [nonDraftStatusOptions]
+  );
+
+  const nonDraftCount = React.useMemo(
+    () => scopedRows.filter((p) => p.status !== "DRAFT").length,
+    [scopedRows]
+  );
+  const draftCount = React.useMemo(
+    () => scopedRows.filter((p) => p.status === "DRAFT").length,
+    [scopedRows]
   );
   const urgensiItems = React.useMemo(
     () => [
@@ -224,13 +240,23 @@ function PekerjaanListContent() {
     const q = search.trim().toLowerCase();
     return scopedRows
       .filter((p) => {
+        if (draftTab === "DRAFT" && p.status !== "DRAFT") {
+          return false;
+        }
+        if (draftTab === "AKTIF" && p.status === "DRAFT") {
+          return false;
+        }
         if (kategoriTab !== "ALL" && p.kategori !== kategoriTab) {
           return false;
         }
         if (instansiFilter !== "ALL" && p.instansiId !== instansiFilter) {
           return false;
         }
-        if (statusFilter !== "ALL" && p.status !== statusFilter) {
+        if (
+          draftTab === "AKTIF" &&
+          statusFilter !== "ALL" &&
+          p.status !== statusFilter
+        ) {
           return false;
         }
         if (urgensiFilter !== "ALL") {
@@ -264,7 +290,7 @@ function PekerjaanListContent() {
         if (kelengkapanFilter !== "ALL") {
           const hasRab = Boolean(p.rabFileUrl);
           const hasSpk = Boolean(p.nomorSpk?.trim());
-          const hasDok = Boolean(p.dokumentasiFileUrl);
+          const hasDok = getEffectiveDokumentasi(p).length > 0;
           if (kelengkapanFilter === "LENGKAP" && !(hasRab && hasSpk && hasDok)) {
             return false;
           }
@@ -277,6 +303,12 @@ function PekerjaanListContent() {
             p.nomer,
             p.namaPekerjaan,
             p.nomorSpk ?? "",
+            p.jaminanPelaksanaanFileName ?? "",
+            p.jaminanPemeliharaanFileName ?? "",
+            p.bpjsFileName ?? "",
+            p.noSpm ?? "",
+            p.noSp2d ?? "",
+            p.bpjsKetenagakerjaanFileName ?? "",
             getInstansiName(p.instansiId),
             getPerusahaanName(p.perusahaanId),
           ]
@@ -300,6 +332,7 @@ function PekerjaanListContent() {
     scopedRows,
     db.pengaturan,
     kategoriTab,
+    draftTab,
     search,
     instansiFilter,
     statusFilter,
@@ -320,10 +353,11 @@ function PekerjaanListContent() {
 
   const filterSummary =
     [
+      draftTab === "DRAFT" ? "Draft" : null,
       kategoriTab !== "ALL" ? KATEGORI_META[kategoriTab].label : null,
       search ? `"${search}"` : null,
       instansiFilter !== "ALL" ? getInstansiName(instansiFilter) : null,
-      statusFilter !== "ALL"
+      draftTab === "AKTIF" && statusFilter !== "ALL"
         ? STATUS_META[statusFilter as keyof typeof STATUS_META].label
         : null,
       urgensiFilter !== "ALL" ? `Masa: ${urgensiFilter}` : null,
@@ -342,12 +376,14 @@ function PekerjaanListContent() {
     if (kategoriTab !== "ALL") params.set("kategori", kategoriTab);
     if (search.trim()) params.set("search", search.trim());
     if (instansiFilter !== "ALL") params.set("instansiId", instansiFilter);
-    if (statusFilter !== "ALL") params.set("status", statusFilter);
+    if (draftTab === "DRAFT") params.set("status", "DRAFT");
+    else if (statusFilter !== "ALL") params.set("status", statusFilter);
     if (urgensiFilter !== "ALL") params.set("urgensi", urgensiFilter);
     params.set("filterSummary", filterSummary);
     return params.toString();
   }, [
     kategoriTab,
+    draftTab,
     search,
     instansiFilter,
     statusFilter,
@@ -376,7 +412,7 @@ function PekerjaanListContent() {
   const activeDropdownFilters =
     (kategoriTab !== "ALL" ? 1 : 0) +
     (instansiFilter !== "ALL" ? 1 : 0) +
-    (statusFilter !== "ALL" ? 1 : 0) +
+    (draftTab === "AKTIF" && statusFilter !== "ALL" ? 1 : 0) +
     (urgensiFilter !== "ALL" ? 1 : 0) +
     (kelengkapanFilter !== "ALL" ? 1 : 0);
 
@@ -457,6 +493,31 @@ function PekerjaanListContent() {
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
+      {/* Tab pemisah Pekerjaan vs Draft */}
+      <Tabs
+        value={draftTab}
+        onValueChange={(value) => {
+          setDraftTab((value ?? "AKTIF") as "AKTIF" | "DRAFT");
+          setStatusFilter("ALL");
+          setPage(1);
+        }}
+      >
+        <TabsList className="h-9">
+          <TabsTrigger value="AKTIF" className="h-7 gap-1.5 px-3 text-xs">
+            <span>Pekerjaan</span>
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+              {nonDraftCount}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="DRAFT" className="h-7 gap-1.5 px-3 text-xs">
+            <span>Draft</span>
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+              {draftCount}
+            </span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
       {/* Toolbar responsif */}
       <div className="flex flex-wrap items-center justify-between gap-2 md:flex-col md:items-stretch md:gap-2.5 xl:flex-row xl:items-end xl:justify-between">
         <div className="contents md:flex md:flex-wrap md:items-end md:gap-2">
@@ -551,29 +612,31 @@ function PekerjaanListContent() {
                   </Select>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Status</Label>
-                  <Select
-                    items={statusItems}
-                    value={statusFilter}
-                    onValueChange={(v) => {
-                      setStatusFilter(v ?? "ALL");
-                      setPage(1);
-                    }}
-                  >
-                    <SelectTrigger className="h-10 w-full text-sm">
-                      <SelectValue placeholder="Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ALL">Semua</SelectItem>
-                      {STATUS_OPTIONS.map((st) => (
-                        <SelectItem key={st} value={st}>
-                          {STATUS_META[st].label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                {draftTab === "AKTIF" && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Status</Label>
+                    <Select
+                      items={statusItems}
+                      value={statusFilter}
+                      onValueChange={(v) => {
+                        setStatusFilter(v ?? "ALL");
+                        setPage(1);
+                      }}
+                    >
+                      <SelectTrigger className="h-10 w-full text-sm">
+                        <SelectValue placeholder="Status" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">Semua</SelectItem>
+                        {nonDraftStatusOptions.map((st) => (
+                          <SelectItem key={st} value={st}>
+                            {STATUS_META[st].label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <Label className="text-xs">Urgensi Masa</Label>
@@ -695,31 +758,33 @@ function PekerjaanListContent() {
               </Select>
             </div>
 
-            <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-medium text-muted-foreground">
-                Status
-              </span>
-              <Select
-                items={statusItems}
-                value={statusFilter}
-                onValueChange={(v) => {
-                  setStatusFilter(v ?? "ALL");
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="h-8 w-[140px] text-xs bg-card">
-                  <SelectValue placeholder="Pilih status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">Semua</SelectItem>
-                  {STATUS_OPTIONS.map((st) => (
-                    <SelectItem key={st} value={st}>
-                      {STATUS_META[st].label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {draftTab === "AKTIF" && (
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Status
+                </span>
+                <Select
+                  items={statusItems}
+                  value={statusFilter}
+                  onValueChange={(v) => {
+                    setStatusFilter(v ?? "ALL");
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="h-8 w-[140px] text-xs bg-card">
+                    <SelectValue placeholder="Pilih status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Semua</SelectItem>
+                    {nonDraftStatusOptions.map((st) => (
+                      <SelectItem key={st} value={st}>
+                        {STATUS_META[st].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <div className="flex flex-col gap-1">
               <span className="text-[11px] font-medium text-muted-foreground">
@@ -1009,30 +1074,45 @@ function PekerjaanListContent() {
                     <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                       Dokumentasi
                     </p>
-                    {p.dokumentasiFileUrl ? (
-                      <a
-                        href={p.dokumentasiFileUrl}
-                        download={p.dokumentasiFileName ?? undefined}
-                        target={
-                          p.dokumentasiFileUrl.startsWith("#")
-                            ? undefined
-                            : "_blank"
-                        }
-                        rel="noreferrer"
-                        onClick={(e) =>
-                          handleLampiranClick(e, p.dokumentasiFileUrl)
-                        }
-                        title={p.dokumentasiFileName ?? "Unduh dokumentasi"}
-                        className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
-                      >
-                        <CheckCircle2 className="size-3.5 shrink-0" />
-                        <span>Lengkap</span>
-                      </a>
-                    ) : (
-                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
-                        Belum
-                      </span>
-                    )}
+                    {(() => {
+                      const dokItems = getEffectiveDokumentasi(p);
+                      if (dokItems.length === 0) {
+                        return (
+                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                            Belum
+                          </span>
+                        );
+                      }
+                      if (dokItems.length === 1) {
+                        const dok = dokItems[0];
+                        return (
+                          <a
+                            href={dok.fileUrl}
+                            download={dok.fileName}
+                            target={
+                              dok.fileUrl.startsWith("#") ? undefined : "_blank"
+                            }
+                            rel="noreferrer"
+                            onClick={(e) => handleLampiranClick(e, dok.fileUrl)}
+                            title={dok.fileName}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          >
+                            <CheckCircle2 className="size-3.5 shrink-0" />
+                            <span>Lengkap</span>
+                          </a>
+                        );
+                      }
+                      return (
+                        <Link
+                          href={`/pekerjaan/${p.id}`}
+                          title={`${dokItems.length} file dokumentasi`}
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        >
+                          <CheckCircle2 className="size-3.5 shrink-0" />
+                          <span>Lengkap ({dokItems.length})</span>
+                        </Link>
+                      );
+                    })()}
                   </div>
 
                   <div className="min-w-0 space-y-1">
@@ -1051,7 +1131,79 @@ function PekerjaanListContent() {
                   </div>
                 </div>
 
-                {/* Baris 5: Nilai Kontrak */}
+                {/* Baris 5: Jaminan, BPJS & Administrasi */}
+                {(p.jaminanPelaksanaanFileUrl ||
+                  p.jaminanPemeliharaanFileUrl ||
+                  p.bpjsFileUrl ||
+                  p.noSpm?.trim() ||
+                  p.noSp2d?.trim() ||
+                  p.bpjsKetenagakerjaanFileUrl) && (
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border/60 pt-2 text-[11px]">
+                    {[
+                      {
+                        label: "Jaminan Pelaksanaan",
+                        name: p.jaminanPelaksanaanFileName,
+                        url: p.jaminanPelaksanaanFileUrl,
+                      },
+                      {
+                        label: "Jaminan Pemeliharaan",
+                        name: p.jaminanPemeliharaanFileName,
+                        url: p.jaminanPemeliharaanFileUrl,
+                      },
+                      {
+                        label: "BPJS",
+                        name: p.bpjsFileName,
+                        url: p.bpjsFileUrl,
+                      },
+                      {
+                        label: "BPJS Ketenagakerjaan",
+                        name: p.bpjsKetenagakerjaanFileName,
+                        url: p.bpjsKetenagakerjaanFileUrl,
+                      },
+                    ].map((doc) => (
+                      <div key={doc.label} className="min-w-0 space-y-0.5">
+                        <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          {doc.label}
+                        </p>
+                        {doc.url ? (
+                          <a
+                            href={doc.url}
+                            download={doc.name ?? undefined}
+                            target={doc.url.startsWith("#") ? undefined : "_blank"}
+                            rel="noreferrer"
+                            onClick={(e) => handleLampiranClick(e, doc.url)}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          >
+                            <CheckCircle2 className="size-3 shrink-0" />
+                            <span>Lengkap</span>
+                          </a>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                            Belum
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        No. SPM
+                      </p>
+                      <p className="truncate font-mono font-medium">
+                        {p.noSpm?.trim() || "-"}
+                      </p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        No. SP2D
+                      </p>
+                      <p className="truncate font-mono font-medium">
+                        {p.noSp2d?.trim() || "-"}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Baris 6: Nilai Kontrak */}
                 <div className="flex items-center justify-between gap-2 border-t border-border pt-2 text-xs">
                   <span className="text-[11px] text-muted-foreground">
                     Nilai Kontrak
@@ -1140,8 +1292,20 @@ function PekerjaanListContent() {
                   </button>
                 </TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-center min-w-[105px]">
+                <TableHead className="text-center min-w-[95px]">
+                  Jaminan Pelaksanaan
+                </TableHead>
+                <TableHead className="text-center min-w-[95px]">
+                  Jaminan Pemeliharaan
+                </TableHead>
+                <TableHead className="text-center w-[64px]">BPJS</TableHead>
+                <TableHead className="text-center w-[88px]">
                   Dokumentasi
+                </TableHead>
+                <TableHead className="text-center w-[76px]">No. SPM</TableHead>
+                <TableHead className="text-center w-[76px]">No. SP2D</TableHead>
+                <TableHead className="text-center min-w-[95px]">
+                  BPJS Ketenagakerjaan
                 </TableHead>
                 <TableHead className="w-[44px]" />
               </TableRow>
@@ -1150,7 +1314,7 @@ function PekerjaanListContent() {
               {paginated.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={13}
+                    colSpan={19}
                     className="h-28 text-center text-xs text-muted-foreground"
                   >
                     Tidak ada data pekerjaan.
@@ -1288,29 +1452,230 @@ function PekerjaanListContent() {
                           className="h-5 px-2 text-[11px]"
                         />
                       </TableCell>
-                      <TableCell className="text-center whitespace-nowrap">
-                        {p.dokumentasiFileUrl ? (
+                      <TableCell className="text-center">
+                        {p.jaminanPelaksanaanFileUrl ? (
                           <a
-                            href={p.dokumentasiFileUrl}
-                            download={p.dokumentasiFileName ?? undefined}
+                            href={p.jaminanPelaksanaanFileUrl}
+                            download={p.jaminanPelaksanaanFileName ?? undefined}
                             target={
-                              p.dokumentasiFileUrl.startsWith("#")
+                              p.jaminanPelaksanaanFileUrl.startsWith("#")
                                 ? undefined
                                 : "_blank"
                             }
                             rel="noreferrer"
                             onClick={(e) =>
-                              handleLampiranClick(e, p.dokumentasiFileUrl)
+                              handleLampiranClick(
+                                e,
+                                p.jaminanPelaksanaanFileUrl
+                              )
                             }
-                            title={p.dokumentasiFileName ?? "Unduh dokumentasi"}
-                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            aria-label="Jaminan Pelaksanaan sudah diunggah"
+                            title={
+                              p.jaminanPelaksanaanFileName ??
+                              "Unduh Jaminan Pelaksanaan"
+                            }
+                            className="inline-flex items-center justify-center rounded-md p-1 text-emerald-600 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60"
                           >
-                            <CheckCircle2 className="size-3 shrink-0" />
-                            <span>Lengkap</span>
+                            <CheckCircle2 className="size-4" />
                           </a>
                         ) : (
-                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10.5px] text-muted-foreground">
-                            Belum
+                          <span
+                            aria-label="Jaminan Pelaksanaan belum diunggah"
+                            title="Jaminan Pelaksanaan belum diunggah"
+                            className="inline-flex items-center justify-center text-rose-500"
+                          >
+                            <XCircle className="size-4" />
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {p.jaminanPemeliharaanFileUrl ? (
+                          <a
+                            href={p.jaminanPemeliharaanFileUrl}
+                            download={
+                              p.jaminanPemeliharaanFileName ?? undefined
+                            }
+                            target={
+                              p.jaminanPemeliharaanFileUrl.startsWith("#")
+                                ? undefined
+                                : "_blank"
+                            }
+                            rel="noreferrer"
+                            onClick={(e) =>
+                              handleLampiranClick(
+                                e,
+                                p.jaminanPemeliharaanFileUrl
+                              )
+                            }
+                            aria-label="Jaminan Pemeliharaan sudah diunggah"
+                            title={
+                              p.jaminanPemeliharaanFileName ??
+                              "Unduh Jaminan Pemeliharaan"
+                            }
+                            className="inline-flex items-center justify-center rounded-md p-1 text-emerald-600 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60"
+                          >
+                            <CheckCircle2 className="size-4" />
+                          </a>
+                        ) : (
+                          <span
+                            aria-label="Jaminan Pemeliharaan belum diunggah"
+                            title="Jaminan Pemeliharaan belum diunggah"
+                            className="inline-flex items-center justify-center text-rose-500"
+                          >
+                            <XCircle className="size-4" />
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {p.bpjsFileUrl ? (
+                          <a
+                            href={p.bpjsFileUrl}
+                            download={p.bpjsFileName ?? undefined}
+                            target={
+                              p.bpjsFileUrl.startsWith("#")
+                                ? undefined
+                                : "_blank"
+                            }
+                            rel="noreferrer"
+                            onClick={(e) => handleLampiranClick(e, p.bpjsFileUrl)}
+                            aria-label="BPJS sudah diunggah"
+                            title={p.bpjsFileName ?? "Unduh BPJS"}
+                            className="inline-flex items-center justify-center rounded-md p-1 text-emerald-600 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60"
+                          >
+                            <CheckCircle2 className="size-4" />
+                          </a>
+                        ) : (
+                          <span
+                            aria-label="BPJS belum diunggah"
+                            title="BPJS belum diunggah"
+                            className="inline-flex items-center justify-center text-rose-500"
+                          >
+                            <XCircle className="size-4" />
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {(() => {
+                          const dokItems = getEffectiveDokumentasi(p);
+                          if (dokItems.length === 0) {
+                            return (
+                              <span
+                                aria-label="Dokumentasi belum diunggah"
+                                title="Dokumentasi belum diunggah"
+                                className="inline-flex items-center justify-center text-rose-500"
+                              >
+                                <XCircle className="size-4" />
+                              </span>
+                            );
+                          }
+                          if (dokItems.length === 1) {
+                            const dok = dokItems[0];
+                            return (
+                              <a
+                                href={dok.fileUrl}
+                                download={dok.fileName}
+                                target={
+                                  dok.fileUrl.startsWith("#")
+                                    ? undefined
+                                    : "_blank"
+                                }
+                                rel="noreferrer"
+                                onClick={(e) =>
+                                  handleLampiranClick(e, dok.fileUrl)
+                                }
+                                aria-label={`Dokumentasi sudah diunggah: ${dok.fileName}`}
+                                title={dok.fileName}
+                                className="inline-flex items-center justify-center rounded-md p-1 text-emerald-600 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60"
+                              >
+                                <CheckCircle2 className="size-4" />
+                              </a>
+                            );
+                          }
+                          return (
+                            <Link
+                              href={`/pekerjaan/${p.id}`}
+                              aria-label={`${dokItems.length} file dokumentasi tersedia`}
+                              title={`${dokItems.length} file dokumentasi`}
+                              className="inline-flex items-center justify-center rounded-md p-1 text-emerald-600 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60"
+                            >
+                              <CheckCircle2 className="size-4" />
+                            </Link>
+                          );
+                        })()}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {p.noSpm?.trim() ? (
+                          <span
+                            aria-label={`No. SPM: ${p.noSpm}`}
+                            title={p.noSpm}
+                            className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                          >
+                            <CheckCircle2 className="size-4" />
+                          </span>
+                        ) : (
+                          <span
+                            aria-label="No. SPM belum diisi"
+                            title="No. SPM belum diisi"
+                            className="inline-flex items-center justify-center text-rose-500"
+                          >
+                            <XCircle className="size-4" />
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {p.noSp2d?.trim() ? (
+                          <span
+                            aria-label={`No. SP2D: ${p.noSp2d}`}
+                            title={p.noSp2d}
+                            className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                          >
+                            <CheckCircle2 className="size-4" />
+                          </span>
+                        ) : (
+                          <span
+                            aria-label="No. SP2D belum diisi"
+                            title="No. SP2D belum diisi"
+                            className="inline-flex items-center justify-center text-rose-500"
+                          >
+                            <XCircle className="size-4" />
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {p.bpjsKetenagakerjaanFileUrl ? (
+                          <a
+                            href={p.bpjsKetenagakerjaanFileUrl}
+                            download={
+                              p.bpjsKetenagakerjaanFileName ?? undefined
+                            }
+                            target={
+                              p.bpjsKetenagakerjaanFileUrl.startsWith("#")
+                                ? undefined
+                                : "_blank"
+                            }
+                            rel="noreferrer"
+                            onClick={(e) =>
+                              handleLampiranClick(
+                                e,
+                                p.bpjsKetenagakerjaanFileUrl
+                              )
+                            }
+                            aria-label="BPJS Ketenagakerjaan sudah diunggah"
+                            title={
+                              p.bpjsKetenagakerjaanFileName ??
+                              "Unduh BPJS Ketenagakerjaan"
+                            }
+                            className="inline-flex items-center justify-center rounded-md p-1 text-emerald-600 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60"
+                          >
+                            <CheckCircle2 className="size-4" />
+                          </a>
+                        ) : (
+                          <span
+                            aria-label="BPJS Ketenagakerjaan belum diunggah"
+                            title="BPJS Ketenagakerjaan belum diunggah"
+                            className="inline-flex items-center justify-center text-rose-500"
+                          >
+                            <XCircle className="size-4" />
                           </span>
                         )}
                       </TableCell>

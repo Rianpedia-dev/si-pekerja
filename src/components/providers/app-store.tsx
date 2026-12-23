@@ -182,7 +182,7 @@ export function AppStoreProvider({
     }
     try {
       await authClient.signOut();
-      router.push("/");
+      router.push("/login");
       router.refresh();
     } catch (err) {
       toast.error(toFriendlyActionError(err).error);

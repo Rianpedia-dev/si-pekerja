@@ -4,7 +4,7 @@ export function SiteBackground() {
   return (
     <div className="site-bg" aria-hidden="true">
       <Image
-        src="/bc.avif"
+        src="/bc-new.avif"
         alt=""
         fill
         preload

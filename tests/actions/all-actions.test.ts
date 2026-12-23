@@ -178,6 +178,18 @@ const operatorSession = {
   },
 };
 
+const observerSession = {
+  sessionId: "sess-3",
+  user: {
+    id: "usr-obs-1",
+    name: "Observer",
+    email: "observer@sipekerja.go.id",
+    role: "observer" as const,
+    banned: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+};
+
 const validUuid1 = "019535d9-3df7-79fb-b466-fa907fa17f9e";
 const validUuid2 = "019535d9-3df7-79fb-b466-fa907fa17f9f";
 
@@ -502,6 +514,75 @@ describe("Server Actions", () => {
       const resetRes = await resetUserPasswordAction("usr-op-1", "NewPass123!");
       expect(resetRes.ok).toBe(true);
       expect(mockSetUserPassword).toHaveBeenCalled();
+    });
+  });
+
+  describe("observer RBAC restrictions", () => {
+    it("blocks observer across mutating and internal server actions", async () => {
+      mockRequireServerSession.mockResolvedValue(observerSession);
+
+      await expect(generateNextNomorAction()).rejects.toThrow("FORBIDDEN");
+
+      const createPkj = await createPekerjaanAction({
+        kategori: "PENGADAAN_BARANG_JASA",
+        nomer: "PKJ-2026-999",
+        namaPekerjaan: "Tes Observer",
+        instansiId: validUuid1,
+        perusahaanId: validUuid2,
+        rabNominal: 1000,
+        nilaiKontrak: 1000,
+        masaMulai: "2026-01-01",
+        masaSelesai: "2026-02-01",
+        bobotProgres: 0,
+        status: "DRAFT",
+        keterangan: "",
+        gambar: [],
+      });
+      expect(createPkj.ok).toBe(false);
+
+      const updatePkj = await updatePekerjaanAction(validUuid1, {
+        kategori: "PENGADAAN_BARANG_JASA",
+        nomer: "PKJ-2026-999",
+        namaPekerjaan: "Tes Observer",
+        instansiId: validUuid1,
+        perusahaanId: validUuid2,
+        rabNominal: 1000,
+        nilaiKontrak: 1000,
+        masaMulai: "2026-01-01",
+        masaSelesai: "2026-02-01",
+        bobotProgres: 0,
+        status: "DRAFT",
+        keterangan: "",
+        gambar: [],
+      });
+      expect(updatePkj.ok).toBe(false);
+
+      const quickRes = await quickUpdateProgresAction({
+        id: validUuid1,
+        bobotBaru: 50,
+        statusBaru: "BERJALAN",
+        catatan: "Coba",
+      });
+      expect(quickRes.ok).toBe(false);
+
+      mockUserHasPermission.mockResolvedValue({ success: false });
+      const delRes = await deletePekerjaanAction(validUuid1);
+      expect(delRes.ok).toBe(false);
+
+      const insRes = await createInstansiAction("Dinas Baru", "DB");
+      expect(insRes.ok).toBe(false);
+
+      const perRes = await createPerusahaanAction("PT Baru", "021", "Jakarta");
+      expect(perRes.ok).toBe(false);
+
+      const notifRead = await markNotificationReadAction("notif-1");
+      expect(notifRead.ok).toBe(false);
+
+      const notifAll = await markAllNotificationsReadAction();
+      expect(notifAll.ok).toBe(false);
+
+      const deadlineCheck = await runDeadlineCheckAction();
+      expect(deadlineCheck.ok).toBe(false);
     });
   });
 });

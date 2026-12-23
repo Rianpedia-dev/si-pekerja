@@ -148,4 +148,84 @@ describe("diffPekerjaan", () => {
     expect(diff.summary).toContain("-1 Foto");
     expect(summarizeDaftarPerubahan(diff.fields)).toBe(diff.summary);
   });
+
+  it("mendeteksi penambahan dan penghapusan banyak file dokumentasi", () => {
+    const diff = diffPekerjaan(
+      base({
+        dokumentasi: [
+          {
+            id: "d1",
+            fileUrl: "/api/files/dokumentasi/lama.pdf",
+            fileName: "lama.pdf",
+            mimeType: "application/pdf",
+            fileSize: 1024,
+            urutan: 1,
+            uploadedBy: "op",
+            createdAt: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      }),
+      base({
+        dokumentasi: [
+          {
+            id: "d2",
+            fileUrl: "/api/files/dokumentasi/baru1.pdf",
+            fileName: "baru1.pdf",
+            mimeType: "application/pdf",
+            fileSize: 2048,
+            urutan: 1,
+            uploadedBy: "op",
+            createdAt: "2026-12-02T00:00:00.000Z",
+          },
+          {
+            id: "d3",
+            fileUrl: "/api/files/dokumentasi/baru2.docx",
+            fileName: "baru2.docx",
+            mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            fileSize: 4096,
+            urutan: 2,
+            uploadedBy: "op",
+            createdAt: "2026-12-02T00:00:00.000Z",
+          },
+        ],
+      }),
+      lookups
+    );
+
+    expect(diff.dokumentasi.added.map((d) => d.fileName)).toEqual([
+      "baru1.pdf",
+      "baru2.docx",
+    ]);
+    expect(diff.dokumentasi.removed.map((d) => d.fileName)).toEqual([
+      "lama.pdf",
+    ]);
+    expect(diff.summary).toContain("+2 Dok");
+    expect(diff.summary).toContain("-1 Dok");
+  });
+
+  it("mendeteksi perubahan jaminan pelaksanaan, bpjs, no spm, no sp2d, dan bpjs ketenagakerjaan", () => {
+    const diff = diffPekerjaan(
+      base(),
+      base({
+        jaminanPelaksanaanFileName: "jp.pdf",
+        jaminanPelaksanaanFileUrl: "/api/files/dokumentasi/jp.pdf",
+        jaminanPemeliharaanFileName: "jpem.pdf",
+        jaminanPemeliharaanFileUrl: "/api/files/dokumentasi/jpem.pdf",
+        bpjsFileName: "bpjs.pdf",
+        bpjsFileUrl: "/api/files/dokumentasi/bpjs.pdf",
+        noSpm: "SPM-01",
+        noSp2d: "SP2D-01",
+        bpjsKetenagakerjaanFileName: "bpjstk.pdf",
+        bpjsKetenagakerjaanFileUrl: "/api/files/dokumentasi/bpjstk.pdf",
+      }),
+      lookups
+    );
+    const fields = diff.fields.map((f) => f.field);
+    expect(fields).toContain("jaminanPelaksanaan");
+    expect(fields).toContain("jaminanPemeliharaan");
+    expect(fields).toContain("bpjs");
+    expect(fields).toContain("noSpm");
+    expect(fields).toContain("noSp2d");
+    expect(fields).toContain("bpjsKetenagakerjaan");
+  });
 });

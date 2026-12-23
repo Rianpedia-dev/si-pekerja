@@ -77,6 +77,7 @@ export default function AdminUsersPage() {
   const createRoleItems = React.useMemo(
     () => [
       { value: "operator", label: "Operator (User Input)" },
+      { value: "observer", label: "Observer (Monitoring Saja)" },
       { value: "admin", label: "Admin (Monitoring & Export)" },
     ],
     []
@@ -84,6 +85,7 @@ export default function AdminUsersPage() {
   const editRoleItems = React.useMemo(
     () => [
       { value: "operator", label: "Operator (User Input)" },
+      { value: "observer", label: "Observer (Monitoring Saja)" },
       { value: "admin", label: "Admin" },
     ],
     []
@@ -156,6 +158,7 @@ export default function AdminUsersPage() {
 
   const totalAdmin = db.users.filter((u) => u.role === "admin").length;
   const totalOperator = db.users.filter((u) => u.role === "operator").length;
+  const totalObserver = db.users.filter((u) => u.role === "observer").length;
   const totalActive = db.users.filter((u) => !u.banned).length;
 
   return (
@@ -168,7 +171,7 @@ export default function AdminUsersPage() {
             </CardTitle>
             <CardDescription className="text-xs">
               {db.users.length} akun • {totalActive} aktif • {totalAdmin} admin •{" "}
-              {totalOperator} operator
+              {totalOperator} operator • {totalObserver} observer
             </CardDescription>
           </div>
           <Button
@@ -225,7 +228,7 @@ export default function AdminUsersPage() {
                         </Badge>
                       )}
                       <span className="text-[11px] text-muted-foreground">
-                        • {count} data
+                        • {u.role === "observer" ? "Hanya baca" : `${count} data`}
                       </span>
                     </div>
                   </div>
@@ -357,7 +360,7 @@ export default function AdminUsersPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-center text-xs font-semibold">
-                      {count}
+                      {u.role === "observer" ? "-" : count}
                     </TableCell>
                     <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">
                       {formatTanggalID(u.createdAt)}
@@ -449,7 +452,7 @@ export default function AdminUsersPage() {
               <Label>Email</Label>
               <Input
                 type="email"
-                placeholder="nama@cahayaabadinasional.co.id"
+                placeholder="nama@arsipku.id"
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
               />
@@ -466,6 +469,7 @@ export default function AdminUsersPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="operator">Operator (User Input)</SelectItem>
+                  <SelectItem value="observer">Observer (Monitoring Saja)</SelectItem>
                   <SelectItem value="admin">Admin (Monitoring &amp; Export)</SelectItem>
                 </SelectContent>
               </Select>
@@ -519,6 +523,7 @@ export default function AdminUsersPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="operator">Operator (User Input)</SelectItem>
+                  <SelectItem value="observer">Observer (Monitoring Saja)</SelectItem>
                   <SelectItem value="admin">Admin</SelectItem>
                 </SelectContent>
               </Select>

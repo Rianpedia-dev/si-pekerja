@@ -92,6 +92,20 @@ export const pekerjaan = pgTable(
       .notNull()
       .references(() => perusahaan.id, { onDelete: "restrict" }),
     nomorSpk: text("nomor_spk"),
+    jaminanPelaksanaan: text("jaminan_pelaksanaan"),
+    jaminanPelaksanaanFileName: text("jaminan_pelaksanaan_file_name"),
+    jaminanPelaksanaanFileUrl: text("jaminan_pelaksanaan_file_url"),
+    jaminanPemeliharaan: text("jaminan_pemeliharaan"),
+    jaminanPemeliharaanFileName: text("jaminan_pemeliharaan_file_name"),
+    jaminanPemeliharaanFileUrl: text("jaminan_pemeliharaan_file_url"),
+    bpjs: text("bpjs"),
+    bpjsFileName: text("bpjs_file_name"),
+    bpjsFileUrl: text("bpjs_file_url"),
+    noSpm: text("no_spm"),
+    noSp2d: text("no_sp2d"),
+    bpjsKetenagakerjaan: text("bpjs_ketenagakerjaan"),
+    bpjsKetenagakerjaanFileName: text("bpjs_ketenagakerjaan_file_name"),
+    bpjsKetenagakerjaanFileUrl: text("bpjs_ketenagakerjaan_file_url"),
     rabNominal: numeric("rab_nominal", { precision: 18, scale: 2 })
       .default("0")
       .notNull(),
@@ -174,6 +188,30 @@ export const pekerjaanGambar = pgTable(
       .notNull(),
   },
   (table) => [index("idx_pekerjaan_gambar_pkj").on(table.pekerjaanId)]
+);
+
+export const pekerjaanDokumentasi = pgTable(
+  "pekerjaan_dokumentasi",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .$defaultFn(() => generateUuidV7()),
+    pekerjaanId: uuid("pekerjaan_id")
+      .notNull()
+      .references(() => pekerjaan.id, { onDelete: "cascade" }),
+    fileUrl: text("file_url").notNull(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    fileSize: integer("file_size").notNull(),
+    urutan: integer("urutan").default(1).notNull(),
+    uploadedBy: text("uploaded_by")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index("idx_pekerjaan_dokumentasi_pkj").on(table.pekerjaanId)]
 );
 
 export const pekerjaanRiwayat = pgTable(
@@ -305,6 +343,7 @@ export const pekerjaanRelations = relations(pekerjaan, ({ one, many }) => ({
     references: [authUser.id],
   }),
   gambar: many(pekerjaanGambar),
+  dokumentasi: many(pekerjaanDokumentasi),
   riwayat: many(pekerjaanRiwayat),
   notifikasi: many(notifikasiMasa),
   pengajuan: many(pengajuanPerubahan),
@@ -315,6 +354,16 @@ export const pekerjaanGambarRelations = relations(
   ({ one }) => ({
     pekerjaan: one(pekerjaan, {
       fields: [pekerjaanGambar.pekerjaanId],
+      references: [pekerjaan.id],
+    }),
+  })
+);
+
+export const pekerjaanDokumentasiRelations = relations(
+  pekerjaanDokumentasi,
+  ({ one }) => ({
+    pekerjaan: one(pekerjaan, {
+      fields: [pekerjaanDokumentasi.pekerjaanId],
       references: [pekerjaan.id],
     }),
   })

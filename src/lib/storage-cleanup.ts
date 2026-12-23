@@ -2,7 +2,12 @@ import "server-only";
 import { readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
-import { pekerjaan, pekerjaanGambar, pengajuanPerubahan } from "@/db/schema";
+import {
+  pekerjaan,
+  pekerjaanDokumentasi,
+  pekerjaanGambar,
+  pengajuanPerubahan,
+} from "@/db/schema";
 import { hasUnsafePathSegment } from "@/lib/file-serving";
 import {
   deleteFromSupabaseStorage,
@@ -45,41 +50,78 @@ function addInputFileRefs(
   const dok = extractManagedObjectPath(input.dokumentasiFileUrl);
   if (dok) target.add(dok);
 
+  for (const extraUrl of [
+    input.jaminanPelaksanaanFileUrl,
+    input.jaminanPemeliharaanFileUrl,
+    input.bpjsFileUrl,
+    input.bpjsKetenagakerjaanFileUrl,
+  ]) {
+    const p = extractManagedObjectPath(extraUrl);
+    if (p) target.add(p);
+  }
+
   for (const g of input.gambar ?? []) {
     const imgPath = extractManagedObjectPath(g.fileUrl);
     if (imgPath) target.add(imgPath);
+  }
+
+  for (const d of input.dokumentasi ?? []) {
+    const dokPath = extractManagedObjectPath(d.fileUrl);
+    if (dokPath) target.add(dokPath);
   }
 }
 
 export async function collectReferencedObjectPaths(): Promise<Set<string>> {
   const referenced = new Set<string>();
 
-  const [jobRows, gambarRows, pengajuanRows] = await Promise.all([
-    db
-      .select({
-        rabFileUrl: pekerjaan.rabFileUrl,
-        dokumentasiFileUrl: pekerjaan.dokumentasiFileUrl,
-      })
-      .from(pekerjaan),
-    db.select({ fileUrl: pekerjaanGambar.fileUrl }).from(pekerjaanGambar),
-    db
-      .select({
-        dataSebelum: pengajuanPerubahan.dataSebelum,
-        dataUsulan: pengajuanPerubahan.dataUsulan,
-      })
-      .from(pengajuanPerubahan),
-  ]);
+  const [jobRows, gambarRows, dokumentasiRows, pengajuanRows] =
+    await Promise.all([
+      db
+        .select({
+          rabFileUrl: pekerjaan.rabFileUrl,
+          dokumentasiFileUrl: pekerjaan.dokumentasiFileUrl,
+          jaminanPelaksanaanFileUrl: pekerjaan.jaminanPelaksanaanFileUrl,
+          jaminanPemeliharaanFileUrl: pekerjaan.jaminanPemeliharaanFileUrl,
+          bpjsFileUrl: pekerjaan.bpjsFileUrl,
+          bpjsKetenagakerjaanFileUrl: pekerjaan.bpjsKetenagakerjaanFileUrl,
+        })
+        .from(pekerjaan),
+      db.select({ fileUrl: pekerjaanGambar.fileUrl }).from(pekerjaanGambar),
+      db
+        .select({ fileUrl: pekerjaanDokumentasi.fileUrl })
+        .from(pekerjaanDokumentasi),
+      db
+        .select({
+          dataSebelum: pengajuanPerubahan.dataSebelum,
+          dataUsulan: pengajuanPerubahan.dataUsulan,
+        })
+        .from(pengajuanPerubahan),
+    ]);
 
   for (const row of jobRows) {
     const rab = extractManagedObjectPath(row.rabFileUrl);
     if (rab) referenced.add(rab);
     const dok = extractManagedObjectPath(row.dokumentasiFileUrl);
     if (dok) referenced.add(dok);
+    for (const extraUrl of [
+      row.jaminanPelaksanaanFileUrl,
+      row.jaminanPemeliharaanFileUrl,
+      row.bpjsFileUrl,
+      row.bpjsKetenagakerjaanFileUrl,
+    ]) {
+      const p = extractManagedObjectPath(extraUrl);
+      if (p) referenced.add(p);
+    }
   }
 
   for (const row of gambarRows) {
     const img = extractManagedObjectPath(row.fileUrl);
     if (img) referenced.add(img);
+  }
+
+  for (const row of dokumentasiRows) {
+    const dok = extractManagedObjectPath(row.fileUrl);
+    if (dok) referenced.add(dok);
   }
 
   for (const row of pengajuanRows) {

@@ -1,9 +1,8 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { SquareLoader } from "@/components/ui/animated-loader-1";
 import { AppLogo } from "@/components/shared/app-logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
@@ -20,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
 import { APP_NAME, APP_SUBTITLE } from "@/lib/brand";
 import { isOfflineBrowser, toFriendlyActionError } from "@/lib/error-utils";
+import { getDefaultHomeRoute, normalizeUserRole } from "@/lib/permissions";
 import { toast } from "sonner";
 
 export default function LoginPage() {
@@ -66,8 +66,10 @@ export default function LoginPage() {
       }
 
       toast.success("Berhasil masuk.");
-      const role = (res.data?.user as { role?: string } | undefined)?.role;
-      router.push(role === "admin" ? "/dashboard" : "/pekerjaan");
+      const role = normalizeUserRole(
+        (res.data?.user as { role?: string | null } | undefined)?.role
+      );
+      router.push(getDefaultHomeRoute(role));
       router.refresh();
     } catch (err) {
       setError(toFriendlyActionError(err).error);
@@ -87,14 +89,7 @@ export default function LoginPage() {
 
   return (
     <div className="login-page relative flex min-h-svh items-center justify-center bg-transparent p-4 pt-16">
-      <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
-        <Link
-          href="/"
-          className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border/50 bg-background/70 px-2.5 text-xs font-medium text-muted-foreground backdrop-blur-md transition-colors outline-none hover:bg-background hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <ArrowLeft className="size-4 shrink-0" />
-          <span>Kembali ke halaman publik</span>
-        </Link>
+      <div className="absolute inset-x-0 top-0 flex items-center justify-end gap-2 px-3 py-2.5 sm:px-6">
         <ThemeToggle />
       </div>
 
@@ -122,7 +117,7 @@ export default function LoginPage() {
                   id="email"
                   type="email"
                   autoComplete="email"
-                  placeholder="nama@cahayaabadinasional.co.id"
+                  placeholder="nama@arsipku.id"
                   className="h-10 text-base sm:h-9 sm:text-sm"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -185,7 +180,7 @@ export default function LoginPage() {
               <p className="text-center text-[11px] text-muted-foreground">
                 Akun uji awal (development)
               </p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -213,6 +208,20 @@ export default function LoginPage() {
                   }}
                 >
                   Operator
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 sm:h-8 text-xs"
+                  disabled={loading}
+                  onClick={() => {
+                    const demoPass = "Password123!";
+                    setEmail("observer@sipekerja.go.id");
+                    setPassword(demoPass);
+                    void performSignIn("observer@sipekerja.go.id", demoPass);
+                  }}
+                >
+                  Observer
                 </Button>
               </div>
             </div>

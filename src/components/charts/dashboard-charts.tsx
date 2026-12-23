@@ -8,6 +8,7 @@ import {
   CartesianGrid,
   Cell,
   ComposedChart,
+  LabelList,
   Line,
   Pie,
   PieChart,
@@ -23,26 +24,23 @@ import {
 } from "@/components/ui/chart";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  buildBobotChartData,
+  type BobotChartMode,
+  type DashboardChartInstansi,
+  type DashboardChartPekerjaan,
+  type DashboardChartPerusahaan,
+} from "@/lib/dashboard-chart-utils";
 import { formatPersen, STATUS_META } from "@/lib/format";
 import type { PekerjaanStatus } from "@/types/domain";
 import { format, parseISO, isValid } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 
-export type DashboardChartPekerjaan = {
-  status: PekerjaanStatus;
-  bobotProgres: number;
-  masaMulai: string;
-  createdAt: string;
-  namaPekerjaan: string;
-  nomer: string;
-  instansiId: string;
-};
-
-export type DashboardChartInstansi = {
-  id: string;
-  nama: string;
-  kode?: string;
+export type {
+  DashboardChartPekerjaan,
+  DashboardChartInstansi,
+  DashboardChartPerusahaan,
 };
 
 const trafikConfig = {
@@ -312,77 +310,39 @@ const bobotBarConfig = {
 export function BobotProgresBarCard({
   pekerjaan,
   instansiList,
+  perusahaanList = [],
   className,
 }: {
   pekerjaan: DashboardChartPekerjaan[];
   instansiList: DashboardChartInstansi[];
+  perusahaanList?: DashboardChartPerusahaan[];
   className?: string;
 }) {
   const isMobile = useIsMobile();
-  const [mode, setMode] = React.useState<"pekerjaan" | "instansi">("pekerjaan");
+  const [mode, setMode] = React.useState<BobotChartMode>("pekerjaan");
 
-  const data = React.useMemo(() => {
-    const maxLen = isMobile ? 16 : 26;
-    if (mode === "pekerjaan") {
-      return [...pekerjaan]
-        .filter((p) => p.status !== "DIBATALKAN")
-        .sort((a, b) => b.bobotProgres - a.bobotProgres)
-        .slice(0, 7)
-        .map((p) => ({
-          label:
-            p.namaPekerjaan.length > maxLen
-              ? `${p.namaPekerjaan.slice(0, maxLen)}…`
-              : p.namaPekerjaan,
-          fullName: `${p.nomer} — ${p.namaPekerjaan}`,
-          bobot: Number(p.bobotProgres.toFixed(1)),
-          fill:
-            p.bobotProgres >= 100
-              ? "var(--chart-5)"
-              : p.status === "TERKENDALA"
-                ? "var(--destructive)"
-                : p.bobotProgres >= 70
-                  ? "var(--chart-2)"
-                  : "var(--chart-1)",
-        }));
-    }
+  const data = React.useMemo(
+    () =>
+      buildBobotChartData({
+        pekerjaan,
+        instansiList,
+        perusahaanList,
+        mode,
+        isMobile,
+      }),
+    [pekerjaan, instansiList, perusahaanList, mode, isMobile]
+  );
 
-    const map = new Map<string, { nama: string; sum: number; count: number }>();
-    pekerjaan
-      .filter((p) => p.status !== "DIBATALKAN")
-      .forEach((p) => {
-        const ins = instansiList.find((i) => i.id === p.instansiId);
-        const nama = ins?.kode || ins?.nama || "Lainnya";
-        const cur = map.get(p.instansiId) ?? { nama, sum: 0, count: 0 };
-        cur.sum += p.bobotProgres;
-        cur.count += 1;
-        map.set(p.instansiId, cur);
-      });
-
-    return Array.from(map.values())
-      .map((item) => {
-        const avg = item.count > 0 ? item.sum / item.count : 0;
-        return {
-          label: item.nama,
-          fullName: `${item.nama} (${item.count} paket)`,
-          bobot: Number(avg.toFixed(1)),
-          fill:
-            avg >= 80
-              ? "var(--chart-4)"
-              : avg >= 50
-                ? "var(--chart-2)"
-                : "var(--chart-1)",
-        };
-      })
-      .sort((a, b) => b.bobot - a.bobot);
-  }, [pekerjaan, instansiList, mode, isMobile]);
+  const shouldScroll = data.length > 7;
+  const dynamicHeight = shouldScroll ? Math.max(250, data.length * 34) : undefined;
 
   return (
     <Card className={cn("col-span-1 min-w-0 lg:col-span-2", className)}>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2 space-y-0">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-2 gap-y-2 pb-2 space-y-0">
         <CardTitle className="text-sm font-semibold">Bobot Progres</CardTitle>
         <Tabs
           value={mode}
-          onValueChange={(v) => setMode(v as "pekerjaan" | "instansi")}
+          onValueChange={(v) => setMode(v as BobotChartMode)}
         >
           <TabsList className="h-7">
             <TabsTrigger value="pekerjaan" className="text-[11px] px-2 h-5">
@@ -390,6 +350,9 @@ export function BobotProgresBarCard({
             </TabsTrigger>
             <TabsTrigger value="instansi" className="text-[11px] px-2 h-5">
               Instansi
+            </TabsTrigger>
+            <TabsTrigger value="perusahaan" className="text-[11px] px-2 h-5">
+              Perusahaan
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -400,68 +363,95 @@ export function BobotProgresBarCard({
             Tidak ada data.
           </div>
         ) : (
-          <ChartContainer
-            config={bobotBarConfig}
-            className="h-[200px] w-full min-w-0 sm:h-[230px] lg:h-[250px]"
+          <div
+            className={cn(
+              "min-w-0",
+              shouldScroll && "max-h-[260px] overflow-y-auto pr-1 sm:max-h-[320px]"
+            )}
           >
-            <BarChart
-              data={data}
-              layout="vertical"
-              margin={{ top: 2, right: isMobile ? 12 : 20, left: 4, bottom: 2 }}
+            <ChartContainer
+              config={bobotBarConfig}
+              className="h-[200px] w-full min-w-0 sm:h-[230px] lg:h-[250px]"
+              style={
+                dynamicHeight
+                  ? { height: `${dynamicHeight}px`, aspectRatio: "auto" }
+                  : undefined
+              }
             >
-              <CartesianGrid horizontal={false} strokeDasharray="3 3" />
-              <XAxis
-                type="number"
-                domain={[0, 100]}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(v) => `${v}%`}
-                tick={{ fontSize: isMobile ? 10 : 11 }}
-              />
-              <YAxis
-                type="category"
-                dataKey="label"
-                width={
-                  mode === "pekerjaan"
-                    ? isMobile
-                      ? 108
-                      : 162
-                    : isMobile
-                      ? 78
-                      : 90
-                }
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: isMobile ? 10 : 11 }}
-              />
-              <ChartTooltip
-                cursor={{ fill: "var(--muted)", opacity: 0.5 }}
-                content={
-                  <ChartTooltipContent
-                    formatter={(val, _name, item) => (
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[11px] font-medium">
-                          {item?.payload?.fullName}
-                        </span>
-                        <span className="font-bold">
-                          {formatPersen(Number(val))}
-                        </span>
-                      </div>
-                    )}
-                  />
-                }
-              />
-              <Bar
-                dataKey="bobot"
-                radius={[0, 4, 4, 0]}
-                barSize={isMobile ? 15 : 18}
+              <BarChart
+                data={data}
+                layout="vertical"
+                margin={{
+                  top: 2,
+                  right: isMobile ? 38 : 46,
+                  left: 4,
+                  bottom: 2,
+                }}
               >
-                {data.map((entry, idx) => (
-                  <Cell key={idx} fill={entry.fill} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ChartContainer>
+                <CartesianGrid horizontal={false} strokeDasharray="3 3" />
+                <XAxis
+                  type="number"
+                  domain={[0, 100]}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(v) => `${v}%`}
+                  tick={{ fontSize: isMobile ? 10 : 11 }}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={
+                    mode === "pekerjaan"
+                      ? isMobile
+                        ? 104
+                        : 158
+                      : mode === "perusahaan"
+                        ? isMobile
+                          ? 104
+                          : 148
+                        : isMobile
+                          ? 78
+                          : 90
+                  }
+                  tickLine={false}
+                  axisLine={false}
+                  tick={{ fontSize: isMobile ? 10 : 11 }}
+                />
+                <ChartTooltip
+                  cursor={{ fill: "var(--muted)", opacity: 0.5 }}
+                  content={
+                    <ChartTooltipContent
+                      formatter={(val, _name, item) => (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[11px] font-medium">
+                            {item?.payload?.fullName}
+                          </span>
+                          <span className="font-bold">
+                            Bobot: {formatPersen(Number(val))}
+                          </span>
+                        </div>
+                      )}
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="bobot"
+                  radius={[0, 4, 4, 0]}
+                  barSize={isMobile ? 15 : 18}
+                >
+                  {data.map((entry, idx) => (
+                    <Cell key={idx} fill={entry.fill} />
+                  ))}
+                  <LabelList
+                    dataKey="bobot"
+                    position="right"
+                    formatter={(v: unknown) => `${Number(v ?? 0).toFixed(1)}%`}
+                    className="fill-foreground text-[10px] font-semibold tabular-nums sm:text-[11px]"
+                  />
+                </Bar>
+              </BarChart>
+            </ChartContainer>
+          </div>
         )}
       </CardContent>
     </Card>

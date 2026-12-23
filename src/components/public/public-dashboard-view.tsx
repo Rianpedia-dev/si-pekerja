@@ -31,6 +31,10 @@ import {
   StatusDonutCard,
   TrafikChartCard,
 } from "@/components/charts/dashboard-charts";
+import {
+  NilaiKontrakBarCard,
+  NilaiKontrakRincianCard,
+} from "@/components/charts/nilai-kontrak-cards";
 import { DeadlineBadge } from "@/components/shared/badges";
 import { computeDeadlineInfo, needsAttention } from "@/lib/deadline";
 import {
@@ -60,17 +64,22 @@ export function PublicDashboardView({
     [data.instansi]
   );
 
+  const nonDraftPekerjaan = React.useMemo(
+    () => data.pekerjaan.filter((p) => p.status !== "DRAFT"),
+    [data.pekerjaan]
+  );
+
   const yearOptions = React.useMemo(() => {
     const years = new Set<string>();
-    for (const p of data.pekerjaan) {
+    for (const p of nonDraftPekerjaan) {
       if (/^\d{4}/.test(p.masaMulai)) years.add(p.masaMulai.slice(0, 4));
       if (/^\d{4}/.test(p.masaSelesai)) years.add(p.masaSelesai.slice(0, 4));
     }
     return Array.from(years).sort((a, b) => b.localeCompare(a));
-  }, [data.pekerjaan]);
+  }, [nonDraftPekerjaan]);
 
   const filteredPekerjaan = React.useMemo(() => {
-    return data.pekerjaan.filter((p) => {
+    return nonDraftPekerjaan.filter((p) => {
       if (selectedKategori !== "ALL" && p.kategori !== selectedKategori) {
         return false;
       }
@@ -90,7 +99,7 @@ export function PublicDashboardView({
       return true;
     });
   }, [
-    data.pekerjaan,
+    nonDraftPekerjaan,
     selectedKategori,
     selectedYear,
     selectedInstansi,
@@ -182,15 +191,20 @@ export function PublicDashboardView({
     [yearOptions]
   );
 
+  const dashboardStatusOptions = React.useMemo(
+    () => STATUS_OPTIONS.filter((status) => status !== "DRAFT"),
+    []
+  );
+
   const statusItems = React.useMemo(
     () => [
       { value: "ALL", label: "Semua" },
-      ...STATUS_OPTIONS.map((status) => ({
+      ...dashboardStatusOptions.map((status) => ({
         value: status,
         label: STATUS_META[status].label,
       })),
     ],
-    []
+    [dashboardStatusOptions]
   );
 
   const instansiItems = React.useMemo(
@@ -538,6 +552,7 @@ export function PublicDashboardView({
           className="min-w-0 md:col-span-2 xl:[&_[data-slot=card-title]]:text-base xl:[&_[data-slot=chart]]:h-[320px] 2xl:[&_[data-slot=chart]]:h-[340px]"
           pekerjaan={filteredPekerjaan}
           instansiList={data.instansi}
+          perusahaanList={data.perusahaan}
         />
 
         <Card className="flex min-w-0 flex-col md:col-span-1">
@@ -578,6 +593,19 @@ export function PublicDashboardView({
             )}
           </CardContent>
         </Card>
+      </div>
+
+      <div className="order-5 grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-3 xl:gap-5">
+        <NilaiKontrakBarCard
+          className="min-w-0 md:col-span-2 xl:[&_[data-slot=card-title]]:text-base"
+          pekerjaan={filteredPekerjaan}
+          instansiList={data.instansi}
+          perusahaanList={data.perusahaan}
+        />
+        <NilaiKontrakRincianCard
+          className="min-w-0 md:col-span-1 xl:[&_[data-slot=card-title]]:text-base"
+          pekerjaan={filteredPekerjaan}
+        />
       </div>
     </div>
   );

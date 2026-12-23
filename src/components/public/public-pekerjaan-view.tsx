@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -68,6 +69,7 @@ export function PublicPekerjaanView({
 }: {
   data: PublicMonitoringData;
 }) {
+  const [draftTab, setDraftTab] = React.useState<"AKTIF" | "DRAFT">("AKTIF");
   const [search, setSearch] = React.useState("");
   const [kategoriTab, setKategoriTab] = React.useState<KategoriTab>("ALL");
   const [instansiFilter, setInstansiFilter] = React.useState("ALL");
@@ -121,15 +123,28 @@ export function PublicPekerjaanView({
     [data.instansi]
   );
 
+  const nonDraftStatusOptions = React.useMemo(
+    () => STATUS_OPTIONS.filter((status) => status !== "DRAFT"),
+    []
+  );
   const statusItems = React.useMemo(
     () => [
       { value: "ALL", label: "Semua" },
-      ...STATUS_OPTIONS.map((status) => ({
+      ...nonDraftStatusOptions.map((status) => ({
         value: status,
         label: STATUS_META[status].label,
       })),
     ],
-    []
+    [nonDraftStatusOptions]
+  );
+
+  const nonDraftCount = React.useMemo(
+    () => data.pekerjaan.filter((p) => p.status !== "DRAFT").length,
+    [data.pekerjaan]
+  );
+  const draftCount = React.useMemo(
+    () => data.pekerjaan.filter((p) => p.status === "DRAFT").length,
+    [data.pekerjaan]
   );
 
   const urgensiItems = React.useMemo(
@@ -159,13 +174,23 @@ export function PublicPekerjaanView({
     const q = search.trim().toLowerCase();
     return data.pekerjaan
       .filter((p) => {
+        if (draftTab === "DRAFT" && p.status !== "DRAFT") {
+          return false;
+        }
+        if (draftTab === "AKTIF" && p.status === "DRAFT") {
+          return false;
+        }
         if (kategoriTab !== "ALL" && p.kategori !== kategoriTab) {
           return false;
         }
         if (instansiFilter !== "ALL" && p.instansiId !== instansiFilter) {
           return false;
         }
-        if (statusFilter !== "ALL" && p.status !== statusFilter) {
+        if (
+          draftTab === "AKTIF" &&
+          statusFilter !== "ALL" &&
+          p.status !== statusFilter
+        ) {
           return false;
         }
         if (urgensiFilter !== "ALL") {
@@ -215,6 +240,8 @@ export function PublicPekerjaanView({
             p.nomer,
             p.namaPekerjaan,
             p.nomorSpk ?? "",
+            p.noSpm ?? "",
+            p.noSp2d ?? "",
             getInstansiName(p.instansiId),
             getPerusahaanName(p.perusahaanId),
           ]
@@ -238,6 +265,7 @@ export function PublicPekerjaanView({
     data.pekerjaan,
     data.pengaturan,
     kategoriTab,
+    draftTab,
     search,
     instansiFilter,
     statusFilter,
@@ -282,7 +310,7 @@ export function PublicPekerjaanView({
   const activeDropdownFilters =
     (kategoriTab !== "ALL" ? 1 : 0) +
     (instansiFilter !== "ALL" ? 1 : 0) +
-    (statusFilter !== "ALL" ? 1 : 0) +
+    (draftTab === "AKTIF" && statusFilter !== "ALL" ? 1 : 0) +
     (urgensiFilter !== "ALL" ? 1 : 0) +
     (kelengkapanFilter !== "ALL" ? 1 : 0);
   const hasFilter = Boolean(search) || activeDropdownFilters > 0;
@@ -292,6 +320,36 @@ export function PublicPekerjaanView({
 
   return (
     <div className="min-w-0 space-y-3.5 sm:space-y-4 xl:space-y-5">
+      <Tabs
+        value={draftTab}
+        onValueChange={(value) => {
+          setDraftTab((value ?? "AKTIF") as "AKTIF" | "DRAFT");
+          setStatusFilter("ALL");
+          setPage(1);
+        }}
+      >
+        <TabsList className="h-9 xl:h-10">
+          <TabsTrigger
+            value="AKTIF"
+            className="h-7 gap-1.5 px-3 text-xs xl:h-8 xl:text-sm"
+          >
+            <span>Pekerjaan</span>
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+              {nonDraftCount}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="DRAFT"
+            className="h-7 gap-1.5 px-3 text-xs xl:h-8 xl:text-sm"
+          >
+            <span>Draft</span>
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+              {draftCount}
+            </span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
       <div className="min-w-0 space-y-2.5">
         <div className="space-y-2 md:hidden">
           <div className="relative min-w-0">
@@ -393,31 +451,33 @@ export function PublicPekerjaanView({
                   </Select>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Status</Label>
-                  <Select
-                    items={statusItems}
-                    value={statusFilter}
-                    onValueChange={(v) => {
-                      setStatusFilter(v ?? "ALL");
-                      setPage(1);
-                    }}
-                  >
-                    <SelectTrigger
-                      className="h-11 w-full min-w-0 text-sm"
-                      aria-label="Filter status pekerjaan"
+                {draftTab === "AKTIF" && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Status</Label>
+                    <Select
+                      items={statusItems}
+                      value={statusFilter}
+                      onValueChange={(v) => {
+                        setStatusFilter(v ?? "ALL");
+                        setPage(1);
+                      }}
                     >
-                      <SelectValue placeholder="Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {statusItems.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                      <SelectTrigger
+                        className="h-11 w-full min-w-0 text-sm"
+                        aria-label="Filter status pekerjaan"
+                      >
+                        <SelectValue placeholder="Status" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {statusItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <Label className="text-xs">Urgensi Masa</Label>
@@ -572,33 +632,35 @@ export function PublicPekerjaanView({
               </Select>
             </div>
 
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-[11px] font-medium text-muted-foreground xl:text-xs">
-                Status
-              </span>
-              <Select
-                items={statusItems}
-                value={statusFilter}
-                onValueChange={(v) => {
-                  setStatusFilter(v ?? "ALL");
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger
-                  className="h-10 w-full min-w-0 bg-card text-sm xl:h-11 xl:text-sm"
-                  aria-label="Filter status pekerjaan"
+            {draftTab === "AKTIF" && (
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground xl:text-xs">
+                  Status
+                </span>
+                <Select
+                  items={statusItems}
+                  value={statusFilter}
+                  onValueChange={(v) => {
+                    setStatusFilter(v ?? "ALL");
+                    setPage(1);
+                  }}
                 >
-                  <SelectValue placeholder="Pilih status" />
-                </SelectTrigger>
-                <SelectContent>
-                  {statusItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                  <SelectTrigger
+                    className="h-10 w-full min-w-0 bg-card text-sm xl:h-11 xl:text-sm"
+                    aria-label="Filter status pekerjaan"
+                  >
+                    <SelectValue placeholder="Pilih status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {statusItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-[11px] font-medium text-muted-foreground xl:text-xs">
@@ -822,6 +884,63 @@ export function PublicPekerjaanView({
                   )}
                 </div>
 
+                {(p.hasJaminanPelaksanaan ||
+                  p.hasJaminanPemeliharaan ||
+                  p.hasBpjs ||
+                  p.noSpm?.trim() ||
+                  p.noSp2d?.trim() ||
+                  p.hasBpjsKetenagakerjaan) && (
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border/60 pt-2 text-[11px]">
+                    {[
+                      {
+                        label: "Jaminan Pelaksanaan",
+                        has: p.hasJaminanPelaksanaan,
+                      },
+                      {
+                        label: "Jaminan Pemeliharaan",
+                        has: p.hasJaminanPemeliharaan,
+                      },
+                      { label: "BPJS", has: p.hasBpjs },
+                      {
+                        label: "BPJS Ketenagakerjaan",
+                        has: p.hasBpjsKetenagakerjaan,
+                      },
+                    ].map((doc) => (
+                      <div key={doc.label} className="min-w-0 space-y-0.5">
+                        <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          {doc.label}
+                        </p>
+                        {doc.has ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            <CheckCircle2 className="size-3 shrink-0" />
+                            <span>Lengkap</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                            Belum
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        No. SPM
+                      </p>
+                      <p className="truncate font-mono font-medium">
+                        {p.noSpm?.trim() || "-"}
+                      </p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        No. SP2D
+                      </p>
+                      <p className="truncate font-mono font-medium">
+                        {p.noSp2d?.trim() || "-"}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs">
                   <span className="shrink-0 font-semibold tabular-nums text-foreground">
                     {formatRupiahCompact(p.nilaiKontrak)}
@@ -921,8 +1040,26 @@ export function PublicPekerjaanView({
                 </button>
               </TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="hidden min-w-[96px] text-center lg:table-cell">
+              <TableHead className="hidden min-w-[95px] text-center lg:table-cell">
+                Jaminan Pelaksanaan
+              </TableHead>
+              <TableHead className="hidden min-w-[95px] text-center lg:table-cell">
+                Jaminan Pemeliharaan
+              </TableHead>
+              <TableHead className="hidden w-[60px] text-center lg:table-cell">
+                BPJS
+              </TableHead>
+              <TableHead className="hidden w-[84px] text-center lg:table-cell">
                 Dokumentasi
+              </TableHead>
+              <TableHead className="hidden w-[72px] text-center lg:table-cell">
+                No. SPM
+              </TableHead>
+              <TableHead className="hidden w-[72px] text-center lg:table-cell">
+                No. SP2D
+              </TableHead>
+              <TableHead className="hidden min-w-[95px] text-center lg:table-cell">
+                BPJS Ketenagakerjaan
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -930,7 +1067,7 @@ export function PublicPekerjaanView({
             {paginated.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={12}
+                  colSpan={18}
                   className="h-28 text-center text-xs text-muted-foreground"
                 >
                   Tidak ada data pekerjaan.
@@ -1052,15 +1189,136 @@ export function PublicPekerjaanView({
                         className="h-5 px-2 text-[11px] xl:h-6 xl:text-xs"
                       />
                     </TableCell>
-                    <TableCell className="hidden text-center whitespace-nowrap lg:table-cell">
-                      {p.hasDokumentasi ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 xl:px-2.5 xl:py-1 xl:text-[11px]">
-                          <CheckCircle2 className="size-3 shrink-0 xl:size-3.5" />
-                          <span>Lengkap</span>
+                    <TableCell className="hidden text-center lg:table-cell">
+                      {p.hasJaminanPelaksanaan ? (
+                        <span
+                          aria-label="Jaminan Pelaksanaan sudah tersedia"
+                          title="Jaminan Pelaksanaan sudah tersedia"
+                          className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="size-4 xl:size-[18px]" />
                         </span>
                       ) : (
-                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10.5px] text-muted-foreground xl:px-2.5 xl:py-1 xl:text-[11px]">
-                          Belum
+                        <span
+                          aria-label="Jaminan Pelaksanaan belum tersedia"
+                          title="Jaminan Pelaksanaan belum tersedia"
+                          className="inline-flex items-center justify-center text-rose-500"
+                        >
+                          <XCircle className="size-4 xl:size-[18px]" />
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden text-center lg:table-cell">
+                      {p.hasJaminanPemeliharaan ? (
+                        <span
+                          aria-label="Jaminan Pemeliharaan sudah tersedia"
+                          title="Jaminan Pemeliharaan sudah tersedia"
+                          className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="size-4 xl:size-[18px]" />
+                        </span>
+                      ) : (
+                        <span
+                          aria-label="Jaminan Pemeliharaan belum tersedia"
+                          title="Jaminan Pemeliharaan belum tersedia"
+                          className="inline-flex items-center justify-center text-rose-500"
+                        >
+                          <XCircle className="size-4 xl:size-[18px]" />
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden text-center lg:table-cell">
+                      {p.hasBpjs ? (
+                        <span
+                          aria-label="BPJS sudah tersedia"
+                          title="BPJS sudah tersedia"
+                          className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="size-4 xl:size-[18px]" />
+                        </span>
+                      ) : (
+                        <span
+                          aria-label="BPJS belum tersedia"
+                          title="BPJS belum tersedia"
+                          className="inline-flex items-center justify-center text-rose-500"
+                        >
+                          <XCircle className="size-4 xl:size-[18px]" />
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden text-center lg:table-cell">
+                      {p.hasDokumentasi ? (
+                        <span
+                          aria-label="Dokumentasi sudah tersedia"
+                          title="Dokumentasi sudah tersedia"
+                          className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="size-4 xl:size-[18px]" />
+                        </span>
+                      ) : (
+                        <span
+                          aria-label="Dokumentasi belum tersedia"
+                          title="Dokumentasi belum tersedia"
+                          className="inline-flex items-center justify-center text-rose-500"
+                        >
+                          <XCircle className="size-4 xl:size-[18px]" />
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden text-center lg:table-cell">
+                      {p.noSpm?.trim() ? (
+                        <span
+                          aria-label={`No. SPM: ${p.noSpm}`}
+                          title={p.noSpm}
+                          className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="size-4 xl:size-[18px]" />
+                        </span>
+                      ) : (
+                        <span
+                          aria-label="No. SPM belum diisi"
+                          title="No. SPM belum diisi"
+                          className="inline-flex items-center justify-center text-rose-500"
+                        >
+                          <XCircle className="size-4 xl:size-[18px]" />
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden text-center lg:table-cell">
+                      {p.noSp2d?.trim() ? (
+                        <span
+                          aria-label={`No. SP2D: ${p.noSp2d}`}
+                          title={p.noSp2d}
+                          className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="size-4 xl:size-[18px]" />
+                        </span>
+                      ) : (
+                        <span
+                          aria-label="No. SP2D belum diisi"
+                          title="No. SP2D belum diisi"
+                          className="inline-flex items-center justify-center text-rose-500"
+                        >
+                          <XCircle className="size-4 xl:size-[18px]" />
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden text-center lg:table-cell">
+                      {p.hasBpjsKetenagakerjaan ? (
+                        <span
+                          aria-label="BPJS Ketenagakerjaan sudah tersedia"
+                          title="BPJS Ketenagakerjaan sudah tersedia"
+                          className="inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400"
+                        >
+                          <CheckCircle2 className="size-4 xl:size-[18px]" />
+                        </span>
+                      ) : (
+                        <span
+                          aria-label="BPJS Ketenagakerjaan belum tersedia"
+                          title="BPJS Ketenagakerjaan belum tersedia"
+                          className="inline-flex items-center justify-center text-rose-500"
+                        >
+                          <XCircle className="size-4 xl:size-[18px]" />
                         </span>
                       )}
                     </TableCell>

@@ -15,7 +15,13 @@ function revalidateMasterSurfaces() {
 }
 
 export async function createInstansiAction(nama: string, kode: string) {
-  await requireServerSession();
+  const { user } = await requireServerSession();
+  if (user.role === "observer") {
+    return {
+      ok: false as const,
+      error: "Role Observer tidak memiliki izin menambah instansi.",
+    };
+  }
   const cleanNama = nama.trim();
   const cleanKode = (kode.trim() || cleanNama.slice(0, 6)).toUpperCase();
 
@@ -77,7 +83,13 @@ export async function createPerusahaanAction(
   kontak: string,
   alamat: string
 ) {
-  await requireServerSession();
+  const { user } = await requireServerSession();
+  if (user.role === "observer") {
+    return {
+      ok: false as const,
+      error: "Role Observer tidak memiliki izin menambah perusahaan.",
+    };
+  }
   const cleanNama = nama.trim();
 
   if (cleanNama.length < 2) {

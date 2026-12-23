@@ -2,7 +2,8 @@ import "server-only";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import type { UserAccount, UserRole } from "@/types/domain";
+import { normalizeUserRole } from "@/lib/permissions";
+import type { UserAccount } from "@/types/domain";
 
 export interface SessionContext {
   user: UserAccount;
@@ -26,7 +27,7 @@ export async function getServerSession(): Promise<SessionContext | null> {
 
   if (u.banned) return null;
 
-  const role: UserRole = u.role === "admin" ? "admin" : "operator";
+  const role = normalizeUserRole(u.role);
 
   return {
     sessionId: res.session.id,

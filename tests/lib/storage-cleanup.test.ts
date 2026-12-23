@@ -59,27 +59,42 @@ describe("storage-cleanup", () => {
 
   it("deletes old orphan files while keeping referenced and recent files", async () => {
     const imagesDir = path.join(tempDir, "images");
+    const dokDir = path.join(tempDir, "dokumentasi");
     const rabDir = path.join(tempDir, "rab");
     await mkdir(imagesDir, { recursive: true });
+    await mkdir(dokDir, { recursive: true });
     await mkdir(rabDir, { recursive: true });
 
     const referencedFile = path.join(imagesDir, "keep-ref.png");
+    const referencedDokFile = path.join(dokDir, "keep-dok.pdf");
     const recentOrphan = path.join(imagesDir, "keep-recent.png");
     const oldOrphan = path.join(rabDir, "delete-old.pdf");
 
     await writeFile(referencedFile, "a");
+    await writeFile(referencedDokFile, "d");
     await writeFile(recentOrphan, "b");
     await writeFile(oldOrphan, "c");
 
     const nowMs = Date.now();
     const oldDate = new Date(nowMs - 48 * 60 * 60 * 1000);
     await utimes(referencedFile, oldDate, oldDate);
+    await utimes(referencedDokFile, oldDate, oldDate);
     await utimes(oldOrphan, oldDate, oldDate);
 
-    // 1) pekerjaan, 2) pekerjaanGambar, 3) pengajuanPerubahan
+    // 1) pekerjaan, 2) pekerjaanGambar, 3) pekerjaanDokumentasi, 4) pengajuanPerubahan
     mockSelectQueue.push(
-      [{ rabFileUrl: null, dokumentasiFileUrl: null }],
+      [
+        {
+          rabFileUrl: null,
+          dokumentasiFileUrl: null,
+          jaminanPelaksanaanFileUrl: null,
+          jaminanPemeliharaanFileUrl: null,
+          bpjsFileUrl: null,
+          bpjsKetenagakerjaanFileUrl: null,
+        },
+      ],
       [{ fileUrl: "/api/files/images/keep-ref.png" }],
+      [{ fileUrl: "/api/files/dokumentasi/keep-dok.pdf" }],
       []
     );
 
@@ -88,8 +103,9 @@ describe("storage-cleanup", () => {
       nowMs,
     });
 
-    expect(res).toEqual({ scanned: 3, deleted: 1, skippedRecent: 1 });
+    expect(res).toEqual({ scanned: 4, deleted: 1, skippedRecent: 1 });
     await expect(access(referencedFile)).resolves.toBeUndefined();
+    await expect(access(referencedDokFile)).resolves.toBeUndefined();
     await expect(access(recentOrphan)).resolves.toBeUndefined();
     await expect(access(oldOrphan)).rejects.toThrow();
   });

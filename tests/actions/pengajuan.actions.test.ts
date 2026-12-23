@@ -103,7 +103,13 @@ vi.mock("@/db", () => ({
   },
 }));
 
-import { pekerjaan, pekerjaanGambar, pekerjaanRiwayat, pengajuanPerubahan } from "@/db/schema";
+import {
+  pekerjaan,
+  pekerjaanDokumentasi,
+  pekerjaanGambar,
+  pekerjaanRiwayat,
+  pengajuanPerubahan,
+} from "@/db/schema";
 import {
   approvePengajuanAction,
   cancelPengajuanAction,
@@ -254,19 +260,20 @@ describe("pengajuan actions", () => {
   });
 
   it("menolak pengajuan kedua saat masih menunggu", async () => {
-    mockSelectQueue.push([job()], [], [{ id: "sudah-ada" }]);
+    mockSelectQueue.push([job()], [], [], [{ id: "sudah-ada" }]);
     const res = await createPengajuanUbahAction({
       pekerjaanId,
       alasanPengajuan: "Revisi nilai kontrak",
       dataUsulan: usulan(),
     });
     expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/menunggu/i);
+    if (!res.ok) expect(res.error).toMatch(/menunggu/i);
   });
 
   it("menolak jika tidak ada perubahan", async () => {
     mockSelectQueue.push(
       [job()],
+      [],
       [],
       [],
       [],
@@ -279,23 +286,24 @@ describe("pengajuan actions", () => {
       dataUsulan: usulan({ nilaiKontrak: 1_000_000 }),
     });
     expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/Belum ada perubahan/);
+    if (!res.ok) expect(res.error).toMatch(/Belum ada perubahan/);
   });
 
   it("menolak nomer yang bentrok saat mengajukan", async () => {
-    mockSelectQueue.push([job()], [], [], [{ id: "pkj-lain" }]);
+    mockSelectQueue.push([job()], [], [], [], [{ id: "pkj-lain" }]);
     const res = await createPengajuanUbahAction({
       pekerjaanId,
       alasanPengajuan: "Ganti nomor pekerjaan",
       dataUsulan: usulan({ nomer: "PBJ-2026-999" }),
     });
     expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/Nomer/);
+    if (!res.ok) expect(res.error).toMatch(/Nomer/);
   });
 
   it("menyimpan pengajuan ubah milik sendiri", async () => {
     mockSelectQueue.push(
       [job()],
+      [],
       [],
       [],
       [],
@@ -315,7 +323,7 @@ describe("pengajuan actions", () => {
   });
 
   it("menyimpan pengajuan hapus milik sendiri", async () => {
-    mockSelectQueue.push([job()], [], []);
+    mockSelectQueue.push([job()], [], [], []);
     mockInsertReturningQueue.push([{ id: pengajuanId }]);
     const res = await createPengajuanHapusAction({
       pekerjaanId,
@@ -389,7 +397,7 @@ describe("pengajuan actions", () => {
   it("menerapkan ubah dalam satu transaksi", async () => {
     admin();
     const row = pendingRow();
-    mockSelectQueue.push([row], [{ name: "Rina" }], [row], [job()], []);
+    mockSelectQueue.push([row], [{ name: "Rina" }], [row], [job()], [], []);
     const res = await approvePengajuanAction({ id: pengajuanId, catatanAdmin: "Sesuai" });
     expect(res.ok).toBe(true);
     expect(txState.calls).toBe(1);
@@ -397,7 +405,10 @@ describe("pengajuan actions", () => {
     expect(mockInsertCalls.every((call) => call.inTx)).toBe(true);
     expect(mockDeleteCalls.every((call) => call.inTx)).toBe(true);
     expect(mockUpdateCalls.map((call) => call.table)).toEqual([pekerjaan, pengajuanPerubahan]);
-    expect(mockDeleteCalls.map((call) => call.table)).toEqual([pekerjaanGambar]);
+    expect(mockDeleteCalls.map((call) => call.table)).toEqual([
+      pekerjaanGambar,
+      pekerjaanDokumentasi,
+    ]);
     expect(mockInsertCalls.map((call) => call.table)).toEqual([pekerjaanRiwayat]);
     expect(mockSyncDeadlineNotifications).toHaveBeenCalledOnce();
     const riwayat = mockInsertCalls[0]?.values as { catatan: string };
@@ -446,7 +457,7 @@ describe("pengajuan actions", () => {
         ],
       }),
     });
-    mockSelectQueue.push([row], [{ name: "Rina" }], [row], [job()], [], [existingGambar]);
+    mockSelectQueue.push([row], [{ name: "Rina" }], [row], [job()], [], [existingGambar], []);
     const res = await approvePengajuanAction({ id: pengajuanId });
     expect(res.ok).toBe(true);
 

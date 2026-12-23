@@ -148,6 +148,20 @@ export function PengajuanDiffView({ diff }: { diff: PekerjaanDiff }) {
       {diff.gambar.removed.length > 0 && (
         <GambarStrip title="- Foto Dihapus" tone="remove" items={diff.gambar.removed} />
       )}
+      {diff.dokumentasi.added.length > 0 && (
+        <DokumentasiStrip
+          title="+ Dokumentasi Ditambahkan"
+          tone="add"
+          items={diff.dokumentasi.added}
+        />
+      )}
+      {diff.dokumentasi.removed.length > 0 && (
+        <DokumentasiStrip
+          title="- Dokumentasi Dihapus"
+          tone="remove"
+          items={diff.dokumentasi.removed}
+        />
+      )}
       {diff.gambar.captionChanged.length > 0 && (
         <Card className="border-amber-300">
           <CardHeader>
@@ -199,6 +213,37 @@ function GambarStrip({
                 <p className="line-clamp-2 text-[11px] text-muted-foreground">{item.caption}</p>
               )}
             </div>
+          </a>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DokumentasiStrip({
+  title,
+  tone,
+  items,
+}: {
+  title: string;
+  tone: "add" | "remove";
+  items: { fileUrl: string; fileName: string }[];
+}) {
+  return (
+    <Card className={tone === "add" ? "border-emerald-300" : "border-rose-300"}>
+      <CardHeader>
+        <CardTitle className="text-sm font-semibold">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {items.map((item) => (
+          <a
+            key={item.fileUrl}
+            href={item.fileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block truncate rounded-md border px-3 py-2 text-xs font-medium hover:underline"
+          >
+            {item.fileName}
           </a>
         ))}
       </CardContent>

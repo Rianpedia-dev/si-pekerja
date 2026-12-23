@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { requireServerSession } from "@/lib/auth-server";
 import { fetchAuthorizedDatabaseSnapshot } from "@/lib/db-queries";
 import { AppStoreProvider } from "@/components/providers/app-store";
@@ -12,6 +13,9 @@ async function AuthenticatedAppShell({
   children: React.ReactNode;
 }) {
   const session = await requireServerSession();
+  if (session.user.role === "observer") {
+    redirect("/");
+  }
   const snapshot = await fetchAuthorizedDatabaseSnapshot(session.user);
 
   return (

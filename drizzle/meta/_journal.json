@@ -29,6 +29,34 @@
       "when": 1797860000000,
       "tag": "0003_add_pengajuan_perubahan",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798018000000,
+      "tag": "0004_add_pekerjaan_dokumentasi",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798018500000,
+      "tag": "0005_add_jaminan_bpjs_spm_sp2d",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798020000000,
+      "tag": "0006_add_jaminan_pemeliharaan",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798021000000,
+      "tag": "0007_add_jaminan_bpjs_files",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-export type UserRole = "admin" | "operator";
+export type UserRole = "admin" | "operator" | "observer";
 
 export type PekerjaanKategori = "PENGADAAN_BARANG_JASA" | "REHAB_RENOVASI";
 
@@ -57,6 +57,18 @@ export interface PekerjaanGambar {
   createdAt: string;
 }
 
+export interface PekerjaanDokumentasi {
+  id: string;
+  pekerjaanId: string;
+  fileUrl: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  urutan: number;
+  uploadedBy: string;
+  createdAt: string;
+}
+
 export interface PekerjaanRiwayat {
   id: string;
   pekerjaanId: string;
@@ -77,6 +89,20 @@ export interface Pekerjaan {
   instansiId: string;
   perusahaanId: string;
   nomorSpk?: string | null;
+  jaminanPelaksanaan?: string | null;
+  jaminanPelaksanaanFileName?: string | null;
+  jaminanPelaksanaanFileUrl?: string | null;
+  jaminanPemeliharaan?: string | null;
+  jaminanPemeliharaanFileName?: string | null;
+  jaminanPemeliharaanFileUrl?: string | null;
+  bpjs?: string | null;
+  bpjsFileName?: string | null;
+  bpjsFileUrl?: string | null;
+  noSpm?: string | null;
+  noSp2d?: string | null;
+  bpjsKetenagakerjaan?: string | null;
+  bpjsKetenagakerjaanFileName?: string | null;
+  bpjsKetenagakerjaanFileUrl?: string | null;
   rabNominal: number;
   rabFileName?: string | null;
   rabFileUrl?: string | null;
@@ -89,6 +115,7 @@ export interface Pekerjaan {
   status: PekerjaanStatus;
   keterangan: string;
   gambar: PekerjaanGambar[];
+  dokumentasi?: PekerjaanDokumentasi[];
   createdBy: string;
   updatedBy: string;
   createdAt: string;
@@ -141,7 +168,8 @@ export type PengajuanFieldKind =
   | "kategori"
   | "file"
   | "relation"
-  | "gambar";
+  | "gambar"
+  | "dokumentasi";
 
 export interface PengajuanFieldDiff {
   field: string;
@@ -155,6 +183,8 @@ export interface PengajuanFieldDiff {
   gambarAdded?: number;
   gambarRemoved?: number;
   captionChanged?: number;
+  dokumentasiAdded?: number;
+  dokumentasiRemoved?: number;
 }
 
 export interface PengajuanGambarItem {
@@ -162,6 +192,14 @@ export interface PengajuanGambarItem {
   fileUrl: string;
   fileName: string;
   caption: string;
+}
+
+export interface PengajuanDokumentasiItem {
+  id?: string;
+  fileUrl: string;
+  fileName: string;
+  mimeType?: string;
+  fileSize?: number;
 }
 
 export interface PengajuanGambarCaptionDiff {
@@ -196,6 +234,20 @@ export interface PekerjaanInput {
   instansiId: string;
   perusahaanId: string;
   nomorSpk?: string | null;
+  jaminanPelaksanaan?: string | null;
+  jaminanPelaksanaanFileName?: string | null;
+  jaminanPelaksanaanFileUrl?: string | null;
+  jaminanPemeliharaan?: string | null;
+  jaminanPemeliharaanFileName?: string | null;
+  jaminanPemeliharaanFileUrl?: string | null;
+  bpjs?: string | null;
+  bpjsFileName?: string | null;
+  bpjsFileUrl?: string | null;
+  noSpm?: string | null;
+  noSp2d?: string | null;
+  bpjsKetenagakerjaan?: string | null;
+  bpjsKetenagakerjaanFileName?: string | null;
+  bpjsKetenagakerjaanFileUrl?: string | null;
   rabNominal: number;
   rabFileName?: string | null;
   rabFileUrl?: string | null;
@@ -209,6 +261,7 @@ export interface PekerjaanInput {
   keterangan: string;
   catatanPerubahan?: string;
   gambar: Omit<PekerjaanGambar, "pekerjaanId">[];
+  dokumentasi?: Omit<PekerjaanDokumentasi, "pekerjaanId">[];
 }
 
 export interface DeadlineInfo {

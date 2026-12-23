@@ -7,9 +7,9 @@ import { APP_NAME, APP_SUBTITLE } from "@/lib/brand";
 import { fetchPublicMonitoringData } from "@/lib/public-queries";
 
 export const metadata: Metadata = {
-  title: `Dashboard Monitoring Publik — ${APP_NAME} | ${APP_SUBTITLE}`,
+  title: `Dashboard Monitoring Observer — ${APP_NAME} | ${APP_SUBTITLE}`,
   description:
-    "Ringkasan publik monitoring pekerjaan: progres, status, nilai kontrak, dan tenggat pekerjaan.",
+    "Ringkasan monitoring observer: progres, status, nilai kontrak, dan tenggat pekerjaan.",
 };
 
 async function PublicDashboardContent() {

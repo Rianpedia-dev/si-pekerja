@@ -41,6 +41,10 @@ import {
   StatusDonutCard,
   TrafikChartCard,
 } from "@/components/charts/dashboard-charts";
+import {
+  NilaiKontrakBarCard,
+  NilaiKontrakRincianCard,
+} from "@/components/charts/nilai-kontrak-cards";
 import { DeadlineBadge } from "@/components/shared/badges";
 import { PdfPreviewDialog } from "@/components/pekerjaan/pdf-preview-dialog";
 import { useAppStore } from "@/components/providers/app-store";
@@ -70,6 +74,7 @@ export default function DashboardPage() {
   const scopedPekerjaan = React.useMemo(() => {
     return db.pekerjaan.filter((p) => {
       if (p.deletedAt) return false;
+      if (p.status === "DRAFT") return false;
       if (!isAdmin && currentUser && p.createdBy !== currentUser.id) {
         return false;
       }
@@ -181,6 +186,7 @@ export default function DashboardPage() {
     if (selectedYear !== "ALL") params.set("year", selectedYear);
     if (selectedInstansi !== "ALL") params.set("instansiId", selectedInstansi);
     if (selectedStatus !== "ALL") params.set("status", selectedStatus);
+    else params.set("excludeDraft", "1");
     params.set("filterSummary", filterSummary);
     return params.toString();
   }, [
@@ -224,15 +230,19 @@ export default function DashboardPage() {
     ],
     []
   );
+  const dashboardStatusOptions = React.useMemo(
+    () => STATUS_OPTIONS.filter((st) => st !== "DRAFT"),
+    []
+  );
   const statusItems = React.useMemo(
     () => [
       { value: "ALL", label: "Semua" },
-      ...STATUS_OPTIONS.map((st) => ({
+      ...dashboardStatusOptions.map((st) => ({
         value: st,
         label: STATUS_META[st].label,
       })),
     ],
-    []
+    [dashboardStatusOptions]
   );
   const instansiItems = React.useMemo(
     () => [
@@ -323,7 +333,7 @@ export default function DashboardPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">Semua</SelectItem>
-                    {STATUS_OPTIONS.map((st) => (
+                    {dashboardStatusOptions.map((st) => (
                       <SelectItem key={st} value={st}>
                         {STATUS_META[st].label}
                       </SelectItem>
@@ -433,7 +443,7 @@ export default function DashboardPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua</SelectItem>
-                {STATUS_OPTIONS.map((st) => (
+                {dashboardStatusOptions.map((st) => (
                   <SelectItem key={st} value={st}>
                     {STATUS_META[st].label}
                   </SelectItem>
@@ -570,6 +580,7 @@ export default function DashboardPage() {
         <BobotProgresBarCard
           pekerjaan={filteredPekerjaan}
           instansiList={db.instansi}
+          perusahaanList={db.perusahaan}
         />
 
         <Card className="flex flex-col">
@@ -614,6 +625,16 @@ export default function DashboardPage() {
             )}
           </CardContent>
         </Card>
+      </div>
+
+      {/* Baris Nilai Kontrak (Terpisah dari Bobot Progres) */}
+      <div className="order-5 grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+        <NilaiKontrakBarCard
+          pekerjaan={filteredPekerjaan}
+          instansiList={db.instansi}
+          perusahaanList={db.perusahaan}
+        />
+        <NilaiKontrakRincianCard pekerjaan={filteredPekerjaan} />
       </div>
 
       <PdfPreviewDialog

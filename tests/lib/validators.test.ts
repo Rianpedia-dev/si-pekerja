@@ -17,6 +17,16 @@ describe("Zod validators", () => {
       instansiId: validUuid1,
       perusahaanId: validUuid2,
       nomorSpk: "SPK/024/DPUPR/2026",
+      jaminanPelaksanaanFileName: "jp.pdf",
+      jaminanPelaksanaanFileUrl: "/api/files/dokumentasi/jp.pdf",
+      jaminanPemeliharaanFileName: "jpem.pdf",
+      jaminanPemeliharaanFileUrl: "/api/files/dokumentasi/jpem.pdf",
+      bpjsFileName: "bpjs.pdf",
+      bpjsFileUrl: "/api/files/dokumentasi/bpjs.pdf",
+      noSpm: "SPM/001/2026",
+      noSp2d: "SP2D/001/2026",
+      bpjsKetenagakerjaanFileName: "bpjstk.pdf",
+      bpjsKetenagakerjaanFileUrl: "/api/files/dokumentasi/bpjstk.pdf",
       rabNominal: 500_000_000,
       rabFileName: "rab.pdf",
       rabFileUrl: "/api/files/rab/rab.pdf",
@@ -41,6 +51,12 @@ describe("Zod validators", () => {
     expect(res.success).toBe(true);
     if (res.success) {
       expect(res.data.kategori).toBe("REHAB_RENOVASI");
+      expect(res.data.jaminanPelaksanaanFileName).toBe("jp.pdf");
+      expect(res.data.jaminanPemeliharaanFileName).toBe("jpem.pdf");
+      expect(res.data.bpjsFileName).toBe("bpjs.pdf");
+      expect(res.data.noSpm).toBe("SPM/001/2026");
+      expect(res.data.noSp2d).toBe("SP2D/001/2026");
+      expect(res.data.bpjsKetenagakerjaanFileName).toBe("bpjstk.pdf");
     }
 
     const badKategori = pekerjaanInputSchema.safeParse({
@@ -59,7 +75,7 @@ describe("Zod validators", () => {
     expect(badKategori.success).toBe(false);
   });
 
-  it("rejects invalid dates, out-of-range bobot, negative money, and >10 images", () => {
+  it("rejects invalid dates, out-of-range bobot, negative money, and allows unlimited images and dokumentasi", () => {
     const badDate = pekerjaanInputSchema.safeParse({
       nomer: "PKJ-2026-001",
       namaPekerjaan: "Proyek Uji",
@@ -88,7 +104,7 @@ describe("Zod validators", () => {
     });
     expect(badBobot.success).toBe(false);
 
-    const tooManyImages = pekerjaanInputSchema.safeParse({
+    const manyFiles = pekerjaanInputSchema.safeParse({
       nomer: "PKJ-2026-001",
       namaPekerjaan: "Proyek Uji",
       instansiId: validUuid1,
@@ -99,15 +115,25 @@ describe("Zod validators", () => {
       masaSelesai: "2026-06-30",
       bobotProgres: 50,
       status: "BERJALAN",
-      gambar: Array.from({ length: 11 }, (_, i) => ({
+      gambar: Array.from({ length: 25 }, (_, i) => ({
         fileUrl: `/api/files/images/${i}.jpg`,
         fileName: `${i}.jpg`,
         mimeType: "image/jpeg",
         fileSize: 1000,
         caption: "",
       })),
+      dokumentasi: Array.from({ length: 15 }, (_, i) => ({
+        fileUrl: `/api/files/dokumentasi/${i}.pdf`,
+        fileName: `doc-${i}.pdf`,
+        mimeType: "application/pdf",
+        fileSize: 2048,
+      })),
     });
-    expect(tooManyImages.success).toBe(false);
+    expect(manyFiles.success).toBe(true);
+    if (manyFiles.success) {
+      expect(manyFiles.data.gambar).toHaveLength(25);
+      expect(manyFiles.data.dokumentasi).toHaveLength(15);
+    }
   });
 
   it("validates quick progress updates", () => {

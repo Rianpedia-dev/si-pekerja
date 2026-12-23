@@ -4,8 +4,25 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-const { mockSelectQueue } = vi.hoisted(() => ({
+const { mockSelectQueue, mockGetServerSession } = vi.hoisted(() => ({
   mockSelectQueue: [] as unknown[][],
+  mockGetServerSession: vi.fn(),
+}));
+
+const observerSession = {
+  sessionId: "sess-obs-1",
+  user: {
+    id: "usr-obs-1",
+    name: "Observer",
+    email: "observer@sipekerja.go.id",
+    role: "observer" as const,
+    banned: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+};
+
+vi.mock("@/lib/auth-server", () => ({
+  getServerSession: mockGetServerSession,
 }));
 
 function makeSelectChain(result: unknown[]) {
@@ -52,12 +69,24 @@ describe("API publik /api/public/files/[...path]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSelectQueue.length = 0;
+    mockGetServerSession.mockResolvedValue(observerSession);
     delete process.env.SUPABASE_URL;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     delete process.env.SUPABASE_STORAGE_BUCKET;
   });
 
-  it("serves referenced image without session using public cache headers", async () => {
+  it("returns 401 when unauthenticated", async () => {
+    mockGetServerSession.mockResolvedValue(null);
+
+    const res = await publicFilesGET(
+      new NextRequest("http://localhost:3000/api/public/files/images/pic.png"),
+      { params: Promise.resolve({ path: ["images", "pic.png"] }) }
+    );
+
+    expect(res.status).toBe(401);
+  });
+
+  it("serves referenced image to authenticated observer using private cache headers", async () => {
     mockSelectQueue.push([{ id: "gambar-1" }]);
 
     const res = await publicFilesGET(
@@ -67,7 +96,7 @@ describe("API publik /api/public/files/[...path]", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=3600");
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=3600");
     expect(
       Buffer.from(await res.arrayBuffer()).equals(pngBytes)
     ).toBe(true);

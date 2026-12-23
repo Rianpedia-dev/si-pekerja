@@ -8,6 +8,19 @@ export const pekerjaanGambarInputSchema = z.object({
   fileSize: z.number().int().nonnegative(),
   caption: z.string().max(300).default(""),
   urutan: z.number().int().positive().optional(),
+  uploadedBy: z.string().optional(),
+  createdAt: z.string().optional(),
+});
+
+export const pekerjaanDokumentasiInputSchema = z.object({
+  id: z.string().optional(),
+  fileUrl: z.string().min(1),
+  fileName: z.string().min(1).max(255),
+  mimeType: z.string().min(1).max(120),
+  fileSize: z.number().int().nonnegative(),
+  urutan: z.number().int().positive().optional(),
+  uploadedBy: z.string().optional(),
+  createdAt: z.string().optional(),
 });
 
 export const pekerjaanInputSchema = z
@@ -28,6 +41,20 @@ export const pekerjaanInputSchema = z
     instansiId: z.string().uuid("Pilih instansi yang valid"),
     perusahaanId: z.string().uuid("Pilih perusahaan yang valid"),
     nomorSpk: z.string().trim().max(100, "Maksimal 100 karakter").nullable().optional(),
+    jaminanPelaksanaan: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
+    jaminanPelaksanaanFileName: z.string().max(255).nullable().optional(),
+    jaminanPelaksanaanFileUrl: z.string().nullable().optional(),
+    jaminanPemeliharaan: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
+    jaminanPemeliharaanFileName: z.string().max(255).nullable().optional(),
+    jaminanPemeliharaanFileUrl: z.string().nullable().optional(),
+    bpjs: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
+    bpjsFileName: z.string().max(255).nullable().optional(),
+    bpjsFileUrl: z.string().nullable().optional(),
+    noSpm: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
+    noSp2d: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
+    bpjsKetenagakerjaan: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
+    bpjsKetenagakerjaanFileName: z.string().max(255).nullable().optional(),
+    bpjsKetenagakerjaanFileUrl: z.string().nullable().optional(),
     rabNominal: z.number().min(0, "RAB tidak boleh negatif"),
     rabFileName: z.string().max(255).nullable().optional(),
     rabFileUrl: z.string().nullable().optional(),
@@ -49,7 +76,8 @@ export const pekerjaanInputSchema = z
     ]),
     keterangan: z.string().max(1000).optional().default(""),
     catatanPerubahan: z.string().max(500).optional().default(""),
-    gambar: z.array(pekerjaanGambarInputSchema).max(10, "Maksimal 10 foto").default([]),
+    gambar: z.array(pekerjaanGambarInputSchema).default([]),
+    dokumentasi: z.array(pekerjaanDokumentasiInputSchema).default([]),
   })
   .refine((data) => data.masaSelesai >= data.masaMulai, {
     message: "Masa selesai harus sama atau setelah masa mulai",

@@ -3,10 +3,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import {
+  Circle,
   Document,
   Image as PdfImage,
   Page,
+  Path,
   StyleSheet,
+  Svg,
   Text,
   View,
   renderToBuffer,
@@ -16,6 +19,10 @@ import { getServerSession } from "@/lib/auth-server";
 import { APP_LOGO_PDF_RELATIVE, APP_NAME, APP_TITLE } from "@/lib/brand";
 import { queryFilteredPekerjaanForExport } from "@/lib/db-queries";
 import {
+  countDibatalkan,
+  formatExportFilterSummary,
+} from "@/lib/export-utils";
+import {
   formatPersen,
   formatRupiah,
   formatTanggalID,
@@ -24,12 +31,54 @@ import {
   STATUS_META,
 } from "@/lib/format";
 
+function PdfStatusIcon({ ok }: { ok: boolean }) {
+  return (
+    <Svg width={11.5} height={11.5} viewBox="0 0 24 24">
+      <Circle
+        cx="12"
+        cy="12"
+        r="10"
+        stroke={ok ? "#059669" : "#e11d48"}
+        strokeWidth="2.2"
+        fill={ok ? "#ecfdf5" : "#fff1f2"}
+      />
+      {ok ? (
+        <Path
+          d="M8.5 12.5l2.3 2.3 4.7-5.2"
+          stroke="#059669"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      ) : (
+        <>
+          <Path
+            d="M9 9l6 6"
+            stroke="#e11d48"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <Path
+            d="M15 9l-6 6"
+            stroke="#e11d48"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      )}
+    </Svg>
+  );
+}
+
 const styles = StyleSheet.create({
   page: {
-    paddingTop: 24,
-    paddingBottom: 34,
-    paddingHorizontal: 24,
-    fontSize: 8,
+    paddingTop: 28,
+    paddingBottom: 38,
+    paddingHorizontal: 28,
+    fontSize: 8.5,
     fontFamily: "Helvetica",
     color: "#111827",
   },
@@ -38,71 +87,55 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderBottomWidth: 1.5,
     borderBottomColor: "#0f172a",
-    paddingBottom: 8,
-    marginBottom: 8,
+    paddingBottom: 10,
+    marginBottom: 10,
   },
   kopLogo: {
-    width: 40,
-    height: 40,
-    marginRight: 10,
+    width: 112,
+    height: 48,
+    objectFit: "contain",
+    marginRight: 12,
   },
   kopTextWrap: {
     flex: 1,
     textAlign: "center",
   },
   kopSpacer: {
-    width: 50,
+    width: 124,
   },
   kopInstansi: {
-    fontSize: 9,
+    fontSize: 10.5,
     fontFamily: "Helvetica-Bold",
     color: "#334155",
     letterSpacing: 0.8,
   },
   kopJudul: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: "Helvetica-Bold",
     marginTop: 2,
     color: "#0f172a",
   },
   kopAlamat: {
-    fontSize: 8,
+    fontSize: 9,
     color: "#475569",
     marginTop: 2,
   },
   metaRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    fontSize: 7.5,
+    fontSize: 8.5,
     color: "#475569",
     marginBottom: 8,
   },
-  kpiBar: {
-    flexDirection: "row",
-    backgroundColor: "#f8fafc",
-    borderWidth: 0.75,
-    borderColor: "#cbd5e1",
-    borderRadius: 4,
-    padding: 6,
-    marginBottom: 10,
-  },
-  kpiBox: {
-    flex: 1,
-    alignItems: "center",
-  },
-  kpiLabel: {
-    fontSize: 6.5,
+  noteText: {
+    fontSize: 7.5,
     color: "#64748b",
-    textTransform: "uppercase",
-  },
-  kpiValue: {
-    fontSize: 9.5,
-    fontFamily: "Helvetica-Bold",
-    marginTop: 2,
+    marginBottom: 8,
   },
   table: {
     borderWidth: 0.75,
     borderColor: "#cbd5e1",
+    marginTop: 4,
   },
   tableRow: {
     flexDirection: "row",
@@ -122,48 +155,74 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff1f2",
   },
   cell: {
-    paddingVertical: 4,
+    paddingVertical: 4.5,
     paddingHorizontal: 3.5,
+    fontSize: 7.2,
     borderRightWidth: 0.5,
     borderRightColor: "#cbd5e1",
     justifyContent: "center",
+    overflow: "hidden",
   },
-  cNo: { width: "2.8%", textAlign: "center" },
-  cNomer: { width: "8%" },
-  cNama: { width: "13.2%" },
-  cInstansi: { width: "10%" },
-  cGambar: { width: "4.5%", textAlign: "center" },
-  cRab: { width: "9.5%", textAlign: "right" },
-  cPerusahaan: { width: "10%" },
-  cSpk: { width: "8.5%" },
-  cNilai: { width: "9.5%", textAlign: "right" },
-  cMasa: { width: "9%", textAlign: "center" },
-  cBobot: { width: "4.5%", textAlign: "right" },
-  cStatus: { width: "5.5%", textAlign: "center" },
-  cDok: { width: "5%", textAlign: "center", borderRightWidth: 0 },
+  iconCell: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 1.5,
+  },
+  cNo: { width: "2.0%", textAlign: "center" },
+  cNomer: { width: "5.8%" },
+  cNama: { width: "11.4%" },
+  cInstansi: { width: "7.6%" },
+  cGambar: { width: "3.8%", textAlign: "center" },
+  cRab: { width: "7.6%", textAlign: "right" },
+  cPerusahaan: { width: "7.8%" },
+  cSpk: { width: "7.6%", fontSize: 6.8 },
+  cNilai: { width: "7.4%", textAlign: "right" },
+  cMasa: { width: "7.2%", textAlign: "center" },
+  cBobot: { width: "3.8%", textAlign: "right" },
+  cStatus: { width: "4.6%", textAlign: "center" },
+  cJaminan: { width: "3.6%", textAlign: "center" },
+  cJaminanPem: { width: "3.6%", textAlign: "center" },
+  cBpjs: { width: "3.0%", textAlign: "center" },
+  cDok: { width: "2.8%", textAlign: "center" },
+  cSpm: { width: "3.5%", textAlign: "center" },
+  cSp2d: { width: "3.6%", textAlign: "center" },
+  cBpjsTk: { width: "3.3%", textAlign: "center", borderRightWidth: 0 },
   totalRow: {
     flexDirection: "row",
     backgroundColor: "#e2e8f0",
     fontFamily: "Helvetica-Bold",
   },
+  legendRow: {
+    marginTop: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    fontSize: 7.5,
+    color: "#475569",
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
   signWrap: {
-    marginTop: 18,
+    marginTop: 22,
     flexDirection: "row",
     justifyContent: "flex-end",
   },
   signBox: {
-    width: 190,
+    width: 220,
     alignItems: "center",
-    fontSize: 8,
+    fontSize: 9,
   },
   footer: {
     position: "absolute",
-    bottom: 14,
-    left: 24,
-    right: 24,
+    bottom: 16,
+    left: 28,
+    right: 28,
     flexDirection: "row",
     justifyContent: "space-between",
-    fontSize: 7,
+    fontSize: 8,
     color: "#64748b",
   },
 });
@@ -189,6 +248,7 @@ export async function GET(request: NextRequest) {
   }
 
   const sp = request.nextUrl.searchParams;
+  const excludeDraft = sp.get("excludeDraft") === "1";
   const { rows, settings } = await queryFilteredPekerjaanForExport({
     userId: session.user.id,
     isAdmin: true,
@@ -199,9 +259,14 @@ export async function GET(request: NextRequest) {
     status: sp.get("status") ?? undefined,
     urgensi: sp.get("urgensi") ?? undefined,
     year: sp.get("year") ?? undefined,
+    excludeDraft,
   });
 
-  const filterSummary = sp.get("filterSummary") || "Semua Data";
+  const filterSummary = formatExportFilterSummary(
+    sp.get("filterSummary"),
+    excludeDraft
+  );
+  const dibatalkanCount = countDibatalkan(rows);
   const totalRab = rows.reduce((s, r) => s + r.rabNominal, 0);
   const totalNilai = rows.reduce((s, r) => s + r.nilaiKontrak, 0);
   const avgBobot =
@@ -222,7 +287,7 @@ export async function GET(request: NextRequest) {
 
   const doc = (
     <Document title={`Laporan Rekapitulasi Pekerjaan — ${APP_NAME}`}>
-      <Page size="A4" orientation="landscape" style={styles.page}>
+      <Page size="A3" orientation="landscape" style={styles.page}>
         {/* Kop Laporan */}
         <View style={styles.kop}>
           {logoDataUri ? (
@@ -243,33 +308,17 @@ export async function GET(request: NextRequest) {
         <View style={styles.metaRow}>
           <Text>Filter: {filterSummary}</Text>
           <Text>
-            Dicetak: {todayStr} | Pencetak: {session.user.name}
+            Dicetak: {todayStr} | Pencetak: {session.user.name} | Kertas: A3 Landscape
           </Text>
         </View>
 
-        {/* KPI Ringkas */}
-        <View style={styles.kpiBar}>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Total Pekerjaan</Text>
-            <Text style={styles.kpiValue}>{rows.length} paket</Text>
-          </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Total RAB</Text>
-            <Text style={styles.kpiValue}>{formatRupiah(totalRab)}</Text>
-          </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Total Nilai Kontrak</Text>
-            <Text style={styles.kpiValue}>{formatRupiah(totalNilai)}</Text>
-          </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Rata-rata Bobot</Text>
-            <Text style={[styles.kpiValue, { color: "#1d4ed8" }]}>
-              {formatPersen(avgBobot)}
-            </Text>
-          </View>
-        </View>
+        {dibatalkanCount > 0 && (
+          <Text style={styles.noteText}>
+            Catatan: Laporan ini mencakup {dibatalkanCount} paket berstatus Dibatalkan.
+          </Text>
+        )}
 
-        {/* Tabel Kolom Lengkap */}
+        {/* Tabel Lengkap 19 Kolom pada A3 Landscape */}
         <View style={styles.table}>
           <View style={[styles.tableRow, styles.tableHeader]} fixed>
             <Text style={[styles.cell, styles.cNo]}>#</Text>
@@ -284,11 +333,21 @@ export async function GET(request: NextRequest) {
             <Text style={[styles.cell, styles.cMasa]}>Masa</Text>
             <Text style={[styles.cell, styles.cBobot]}>Bobot</Text>
             <Text style={[styles.cell, styles.cStatus]}>Status</Text>
+            <Text style={[styles.cell, styles.cJaminan]}>Jaminan{"\n"}Pel.</Text>
+            <Text style={[styles.cell, styles.cJaminanPem]}>Jaminan{"\n"}Pem.</Text>
+            <Text style={[styles.cell, styles.cBpjs]}>BPJS</Text>
             <Text style={[styles.cell, styles.cDok]}>Dok.</Text>
+            <Text style={[styles.cell, styles.cSpm]}>No.{"\n"}SPM</Text>
+            <Text style={[styles.cell, styles.cSp2d]}>No.{"\n"}SP2D</Text>
+            <Text style={[styles.cell, styles.cBpjsTk]}>BPJS{"\n"}TK</Text>
           </View>
 
           {rows.map((p, idx) => {
             const isLate = p.deadline.level === "OVERDUE";
+            const hasGambar = p.gambarCount > 0;
+            const hasDok = p.dokumentasiCount > 0 || Boolean(p.dokumentasiFileUrl);
+            const hasSpm = Boolean(p.noSpm?.trim());
+            const hasSp2d = Boolean(p.noSp2d?.trim());
             return (
               <View
                 key={p.id}
@@ -315,12 +374,21 @@ export async function GET(request: NextRequest) {
                 <Text style={[styles.cell, styles.cInstansi]}>
                   {p.instansiNama}
                 </Text>
-                <Text style={[styles.cell, styles.cGambar]}>
-                  {p.gambarCount > 0 ? `${p.gambarCount}` : "-"}
-                </Text>
-                <Text style={[styles.cell, styles.cRab]}>
-                  {formatRupiah(p.rabNominal)} {p.rabFileUrl ? "(Ada)" : "(-)"}
-                </Text>
+                <View style={[styles.cell, styles.cGambar, styles.iconCell]}>
+                  <PdfStatusIcon ok={hasGambar} />
+                </View>
+                <View style={[styles.cell, styles.cRab]}>
+                  <Text>{formatRupiah(p.rabNominal)}</Text>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "flex-end",
+                      marginTop: 2,
+                    }}
+                  >
+                    <PdfStatusIcon ok={Boolean(p.rabFileUrl)} />
+                  </View>
+                </View>
                 <Text style={[styles.cell, styles.cPerusahaan]}>
                   {p.perusahaanNama}
                 </Text>
@@ -331,17 +399,9 @@ export async function GET(request: NextRequest) {
                   {formatRupiah(p.nilaiKontrak)}
                 </Text>
                 <View style={[styles.cell, styles.cMasa]}>
-                  <Text>
-                    {formatTanggalID(p.masaMulai)} -{" "}
+                  <Text style={{ fontSize: 6.4 }}>
+                    {formatTanggalID(p.masaMulai)} -{"\n"}
                     {formatTanggalID(p.masaSelesai)}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 6.5,
-                      color: isLate ? "#be123c" : "#64748b",
-                    }}
-                  >
-                    ({p.deadline.shortLabel})
                   </Text>
                 </View>
                 <Text style={[styles.cell, styles.cBobot]}>
@@ -350,16 +410,34 @@ export async function GET(request: NextRequest) {
                 <Text style={[styles.cell, styles.cStatus]}>
                   {STATUS_META[p.status].label}
                 </Text>
-                <Text style={[styles.cell, styles.cDok]}>
-                  {p.dokumentasiFileUrl ? "Ada" : "Belum"}
-                </Text>
+                <View style={[styles.cell, styles.cJaminan, styles.iconCell]}>
+                  <PdfStatusIcon ok={Boolean(p.jaminanPelaksanaanFileUrl)} />
+                </View>
+                <View style={[styles.cell, styles.cJaminanPem, styles.iconCell]}>
+                  <PdfStatusIcon ok={Boolean(p.jaminanPemeliharaanFileUrl)} />
+                </View>
+                <View style={[styles.cell, styles.cBpjs, styles.iconCell]}>
+                  <PdfStatusIcon ok={Boolean(p.bpjsFileUrl)} />
+                </View>
+                <View style={[styles.cell, styles.cDok, styles.iconCell]}>
+                  <PdfStatusIcon ok={hasDok} />
+                </View>
+                <View style={[styles.cell, styles.cSpm, styles.iconCell]}>
+                  <PdfStatusIcon ok={hasSpm} />
+                </View>
+                <View style={[styles.cell, styles.cSp2d, styles.iconCell]}>
+                  <PdfStatusIcon ok={hasSp2d} />
+                </View>
+                <View style={[styles.cell, styles.cBpjsTk, styles.iconCell]}>
+                  <PdfStatusIcon ok={Boolean(p.bpjsKetenagakerjaanFileUrl)} />
+                </View>
               </View>
             );
           })}
 
           {/* Total Row */}
           <View style={styles.totalRow} wrap={false}>
-            <Text style={[styles.cell, { width: "38.5%", textAlign: "right" }]}>
+            <Text style={[styles.cell, { width: "30.6%", textAlign: "right" }]}>
               TOTAL / RATA-RATA
             </Text>
             <Text style={[styles.cell, styles.cRab]}>
@@ -375,7 +453,26 @@ export async function GET(request: NextRequest) {
               {formatPersen(avgBobot, 1)}
             </Text>
             <Text style={[styles.cell, styles.cStatus]} />
+            <Text style={[styles.cell, styles.cJaminan]} />
+            <Text style={[styles.cell, styles.cJaminanPem]} />
+            <Text style={[styles.cell, styles.cBpjs]} />
             <Text style={[styles.cell, styles.cDok]} />
+            <Text style={[styles.cell, styles.cSpm]} />
+            <Text style={[styles.cell, styles.cSp2d]} />
+            <Text style={[styles.cell, styles.cBpjsTk]} />
+          </View>
+        </View>
+
+        {/* Legenda Ikon */}
+        <View style={styles.legendRow} wrap={false}>
+          <Text style={{ fontFamily: "Helvetica-Bold" }}>Keterangan Ikon:</Text>
+          <View style={styles.legendItem}>
+            <PdfStatusIcon ok={true} />
+            <Text>Ada / Lengkap</Text>
+          </View>
+          <View style={styles.legendItem}>
+            <PdfStatusIcon ok={false} />
+            <Text>Belum ada</Text>
           </View>
         </View>
 
@@ -386,11 +483,11 @@ export async function GET(request: NextRequest) {
               {settings.kopKota}, {todayStr}
             </Text>
             <Text style={{ marginTop: 2 }}>{settings.kopJabatanPejabat}</Text>
-            <View style={{ height: 40 }} />
+            <View style={{ height: 48 }} />
             <Text style={{ fontFamily: "Helvetica-Bold", textDecoration: "underline" }}>
               {settings.kopNamaPejabat}
             </Text>
-            <Text style={{ fontSize: 7, color: "#475569", marginTop: 2 }}>
+            <Text style={{ fontSize: 8, color: "#475569", marginTop: 2 }}>
               NIP. {settings.kopNipPejabat}
             </Text>
           </View>

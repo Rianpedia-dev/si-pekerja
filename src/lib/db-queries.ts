@@ -6,6 +6,7 @@ import {
   instansi,
   notifikasiMasa,
   pekerjaan,
+  pekerjaanDokumentasi,
   pekerjaanGambar,
   pekerjaanRiwayat,
   pengajuanPerubahan,
@@ -13,25 +14,26 @@ import {
   perusahaan,
 } from "@/db/schema";
 import { computeDeadlineInfo, isNotifLevel } from "@/lib/deadline";
+import { normalizeUserRole } from "@/lib/permissions";
 import type {
   DemoDatabase,
   Instansi,
   NotifikasiMasa,
   Pekerjaan,
+  PekerjaanDokumentasi,
   PekerjaanGambar,
   PekerjaanRiwayat,
   PengajuanPerubahan,
   PengaturanSistem,
   Perusahaan,
   UserAccount,
-  UserRole,
 } from "@/types/domain";
 
 export const DEFAULT_PENGATURAN: PengaturanSistem = {
   thresholdPeringatan: 7,
   thresholdKritis: 3,
   highlightBarisKritis: true,
-  kopNamaInstansi: "CAHAYA ABADI NASIONAL",
+  kopNamaInstansi: "ARSIPKU",
   kopSubjudul: "Laporan Rekapitulasi Pencatatan & Bobot Progres Pekerjaan",
   kopAlamat: "Jl. Merdeka Barat No. 10, Kompleks Perkantoran Terpadu",
   kopKota: "Jakarta",
@@ -121,7 +123,7 @@ export async function fetchAuthorizedDatabaseSnapshot(
     db.select().from(perusahaan).orderBy(asc(perusahaan.nama)),
   ]);
 
-  const [pekerjaanRows, gambarRows] = await Promise.all([
+  const [pekerjaanRows, gambarRows, dokumentasiRows] = await Promise.all([
     isAdmin
       ? db
           .select()
@@ -142,6 +144,13 @@ export async function fetchAuthorizedDatabaseSnapshot(
       .select()
       .from(pekerjaanGambar)
       .orderBy(asc(pekerjaanGambar.urutan), asc(pekerjaanGambar.createdAt)),
+    db
+      .select()
+      .from(pekerjaanDokumentasi)
+      .orderBy(
+        asc(pekerjaanDokumentasi.urutan),
+        asc(pekerjaanDokumentasi.createdAt)
+      ),
   ]);
 
   const [riwayatRows, notifRows, userRows, pengajuanRows] = await Promise.all([
@@ -205,32 +214,87 @@ export async function fetchAuthorizedDatabaseSnapshot(
     gambarByPkj.set(g.pekerjaanId, list);
   }
 
-  const mappedPekerjaan: Pekerjaan[] = pekerjaanRows.map((p) => ({
-    id: p.id,
-    kategori: p.kategori,
-    nomer: p.nomer,
-    namaPekerjaan: p.namaPekerjaan,
-    instansiId: p.instansiId,
-    perusahaanId: p.perusahaanId,
-    nomorSpk: p.nomorSpk ?? null,
-    rabNominal: Number(p.rabNominal),
-    rabFileName: p.rabFileName,
-    rabFileUrl: p.rabFileUrl,
-    dokumentasiFileName: p.dokumentasiFileName ?? null,
-    dokumentasiFileUrl: p.dokumentasiFileUrl ?? null,
-    nilaiKontrak: Number(p.nilaiKontrak),
-    masaMulai: p.masaMulai,
-    masaSelesai: p.masaSelesai,
-    bobotProgres: Number(p.bobotProgres),
-    status: p.status,
-    keterangan: p.keterangan,
-    gambar: gambarByPkj.get(p.id) ?? [],
-    createdBy: p.createdBy,
-    updatedBy: p.updatedBy,
-    createdAt: p.createdAt.toISOString(),
-    updatedAt: p.updatedAt.toISOString(),
-    deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
-  }));
+  const dokumentasiByPkj = new Map<string, PekerjaanDokumentasi[]>();
+  for (const d of dokumentasiRows) {
+    if (!allowedPkjIds.has(d.pekerjaanId)) continue;
+    const list = dokumentasiByPkj.get(d.pekerjaanId) ?? [];
+    list.push({
+      id: d.id,
+      pekerjaanId: d.pekerjaanId,
+      fileUrl: d.fileUrl,
+      fileName: d.fileName,
+      mimeType: d.mimeType,
+      fileSize: d.fileSize,
+      urutan: d.urutan,
+      uploadedBy: d.uploadedBy,
+      createdAt: d.createdAt.toISOString(),
+    });
+    dokumentasiByPkj.set(d.pekerjaanId, list);
+  }
+
+  const mappedPekerjaan: Pekerjaan[] = pekerjaanRows.map((p) => {
+    const dokList = dokumentasiByPkj.get(p.id) ?? [];
+    const effectiveDok: PekerjaanDokumentasi[] =
+      dokList.length > 0
+        ? dokList
+        : p.dokumentasiFileUrl
+          ? [
+              {
+                id: `legacy-${p.id}`,
+                pekerjaanId: p.id,
+                fileUrl: p.dokumentasiFileUrl,
+                fileName: p.dokumentasiFileName?.trim() || "dokumentasi",
+                mimeType: "application/octet-stream",
+                fileSize: 0,
+                urutan: 1,
+                uploadedBy: p.createdBy,
+                createdAt: p.createdAt.toISOString(),
+              },
+            ]
+          : [];
+
+    return {
+      id: p.id,
+      kategori: p.kategori,
+      nomer: p.nomer,
+      namaPekerjaan: p.namaPekerjaan,
+      instansiId: p.instansiId,
+      perusahaanId: p.perusahaanId,
+      nomorSpk: p.nomorSpk ?? null,
+      jaminanPelaksanaan: p.jaminanPelaksanaan ?? null,
+      jaminanPelaksanaanFileName: p.jaminanPelaksanaanFileName ?? null,
+      jaminanPelaksanaanFileUrl: p.jaminanPelaksanaanFileUrl ?? null,
+      jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
+      jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
+      jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
+      bpjs: p.bpjs ?? null,
+      bpjsFileName: p.bpjsFileName ?? null,
+      bpjsFileUrl: p.bpjsFileUrl ?? null,
+      noSpm: p.noSpm ?? null,
+      noSp2d: p.noSp2d ?? null,
+      bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
+      bpjsKetenagakerjaanFileName: p.bpjsKetenagakerjaanFileName ?? null,
+      bpjsKetenagakerjaanFileUrl: p.bpjsKetenagakerjaanFileUrl ?? null,
+      rabNominal: Number(p.rabNominal),
+      rabFileName: p.rabFileName,
+      rabFileUrl: p.rabFileUrl,
+      dokumentasiFileName: p.dokumentasiFileName ?? effectiveDok[0]?.fileName ?? null,
+      dokumentasiFileUrl: p.dokumentasiFileUrl ?? effectiveDok[0]?.fileUrl ?? null,
+      nilaiKontrak: Number(p.nilaiKontrak),
+      masaMulai: p.masaMulai,
+      masaSelesai: p.masaSelesai,
+      bobotProgres: Number(p.bobotProgres),
+      status: p.status,
+      keterangan: p.keterangan,
+      gambar: gambarByPkj.get(p.id) ?? [],
+      dokumentasi: effectiveDok,
+      createdBy: p.createdBy,
+      updatedBy: p.updatedBy,
+      createdAt: p.createdAt.toISOString(),
+      updatedAt: p.updatedAt.toISOString(),
+      deletedAt: p.deletedAt ? p.deletedAt.toISOString() : null,
+    };
+  });
 
   const mappedRiwayat: PekerjaanRiwayat[] = riwayatRows
     .filter((r) => allowedPkjIds.has(r.pekerjaanId))
@@ -280,7 +344,7 @@ export async function fetchAuthorizedDatabaseSnapshot(
     name: u.name,
     // Operator hanya butuh nama pemilik/pengubah, jangan ekspos email user lain
     email: isAdmin || u.id === currentUser.id ? u.email : "",
-    role: (u.role === "admin" ? "admin" : "operator") as UserRole,
+    role: normalizeUserRole(u.role),
     banned: Boolean(u.banned),
     createdAt: u.createdAt.toISOString(),
   }));
@@ -325,29 +389,36 @@ export async function queryFilteredPekerjaanForExport(params: {
   status?: string;
   urgensi?: string;
   year?: string;
+  excludeDraft?: boolean;
 }) {
   const settings = await getPengaturanSistem();
-  const [rows, instansiRows, perusahaanRows, gambarRows] = await Promise.all([
-    params.isAdmin
-      ? db
-          .select()
-          .from(pekerjaan)
-          .where(isNull(pekerjaan.deletedAt))
-          .orderBy(desc(pekerjaan.updatedAt))
-      : db
-          .select()
-          .from(pekerjaan)
-          .where(
-            and(
-              isNull(pekerjaan.deletedAt),
-              eq(pekerjaan.createdBy, params.userId)
+  const [rows, instansiRows, perusahaanRows, gambarRows, dokumentasiRows] =
+    await Promise.all([
+      params.isAdmin
+        ? db
+            .select()
+            .from(pekerjaan)
+            .where(isNull(pekerjaan.deletedAt))
+            .orderBy(desc(pekerjaan.updatedAt))
+        : db
+            .select()
+            .from(pekerjaan)
+            .where(
+              and(
+                isNull(pekerjaan.deletedAt),
+                eq(pekerjaan.createdBy, params.userId)
+              )
             )
-          )
-          .orderBy(desc(pekerjaan.updatedAt)),
-    db.select().from(instansi),
-    db.select().from(perusahaan),
-    db.select().from(pekerjaanGambar),
-  ]);
+            .orderBy(desc(pekerjaan.updatedAt)),
+      db.select().from(instansi),
+      db.select().from(perusahaan),
+      db
+        .select({ pekerjaanId: pekerjaanGambar.pekerjaanId })
+        .from(pekerjaanGambar),
+      db
+        .select({ pekerjaanId: pekerjaanDokumentasi.pekerjaanId })
+        .from(pekerjaanDokumentasi),
+    ]);
 
   const instansiMap = new Map(instansiRows.map((i) => [i.id, i.nama]));
   const perusahaanMap = new Map(perusahaanRows.map((p) => [p.id, p.nama]));
@@ -356,6 +427,13 @@ export async function queryFilteredPekerjaanForExport(params: {
     gambarCountMap.set(
       g.pekerjaanId,
       (gambarCountMap.get(g.pekerjaanId) ?? 0) + 1
+    );
+  }
+  const dokumentasiCountMap = new Map<string, number>();
+  for (const d of dokumentasiRows) {
+    dokumentasiCountMap.set(
+      d.pekerjaanId,
+      (dokumentasiCountMap.get(d.pekerjaanId) ?? 0) + 1
     );
   }
 
@@ -381,7 +459,27 @@ export async function queryFilteredPekerjaanForExport(params: {
         perusahaanId: p.perusahaanId,
         perusahaanNama: perusahaanMap.get(p.perusahaanId) ?? "-",
         nomorSpk: p.nomorSpk ?? null,
+      jaminanPelaksanaan: p.jaminanPelaksanaan ?? null,
+      jaminanPelaksanaanFileName: p.jaminanPelaksanaanFileName ?? null,
+      jaminanPelaksanaanFileUrl: p.jaminanPelaksanaanFileUrl ?? null,
+      jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
+      jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
+      jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
+      bpjs: p.bpjs ?? null,
+      bpjsFileName: p.bpjsFileName ?? null,
+      bpjsFileUrl: p.bpjsFileUrl ?? null,
+      noSpm: p.noSpm ?? null,
+      noSp2d: p.noSp2d ?? null,
+      bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
+      bpjsKetenagakerjaanFileName: p.bpjsKetenagakerjaanFileName ?? null,
+      bpjsKetenagakerjaanFileUrl: p.bpjsKetenagakerjaanFileUrl ?? null,
         gambarCount: gambarCountMap.get(p.id) ?? 0,
+        dokumentasiCount:
+          (dokumentasiCountMap.get(p.id) ?? 0) > 0
+            ? (dokumentasiCountMap.get(p.id) ?? 0)
+            : p.dokumentasiFileUrl
+              ? 1
+              : 0,
         rabNominal: Number(p.rabNominal),
         rabFileName: p.rabFileName ?? null,
         rabFileUrl: p.rabFileUrl ?? null,
@@ -392,6 +490,7 @@ export async function queryFilteredPekerjaanForExport(params: {
         masaSelesai: p.masaSelesai,
         bobotProgres: bobot,
         status: p.status,
+        keterangan: p.keterangan ?? null,
         deadline,
       };
     })
@@ -425,6 +524,9 @@ export async function queryFilteredPekerjaanForExport(params: {
       ) {
         return false;
       }
+      if (params.excludeDraft && item.status === "DRAFT") {
+        return false;
+      }
       if (
         params.status &&
         params.status !== "ALL" &&
@@ -455,6 +557,13 @@ export async function queryFilteredPekerjaanForExport(params: {
           item.namaPekerjaan,
           item.instansiNama,
           item.perusahaanNama,
+          item.nomorSpk ?? "",
+          item.jaminanPelaksanaanFileName ?? "",
+          item.jaminanPemeliharaanFileName ?? "",
+          item.bpjsFileName ?? "",
+          item.noSpm ?? "",
+          item.noSp2d ?? "",
+          item.bpjsKetenagakerjaanFileName ?? "",
         ]
           .join(" ")
           .toLowerCase();

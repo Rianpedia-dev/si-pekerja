@@ -3,11 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "@/db";
 import { user as authUser } from "@/db/auth-schema";
 import { auth } from "@/lib/auth";
 import { requireAdminSession } from "@/lib/auth-server";
 import type { UserRole } from "@/types/domain";
+
+const userRoleSchema = z.enum(["admin", "operator", "observer"]);
 
 export async function createUserAccountAction(data: {
   name: string;
@@ -16,6 +19,12 @@ export async function createUserAccountAction(data: {
   role: UserRole;
 }) {
   await requireAdminSession();
+
+  const parsedRole = userRoleSchema.safeParse(data.role);
+  if (!parsedRole.success) {
+    return { ok: false as const, error: "Role pengguna tidak valid." };
+  }
+  const role = parsedRole.data;
 
   const name = data.name.trim();
   const email = data.email.trim().toLowerCase();
@@ -45,7 +54,7 @@ export async function createUserAccountAction(data: {
         name,
         email,
         password: data.password,
-        role: data.role,
+        role,
       },
     });
 
@@ -56,7 +65,7 @@ export async function createUserAccountAction(data: {
         id: created.user.id,
         name: created.user.name,
         email: created.user.email,
-        role: data.role,
+        role,
         banned: false,
         createdAt: new Date().toISOString(),
       },
@@ -75,6 +84,10 @@ export async function updateUserAccountAction(
   data: { name: string; role: UserRole }
 ) {
   await requireAdminSession();
+  const parsedRole = userRoleSchema.safeParse(data.role);
+  if (!parsedRole.success) {
+    return { ok: false as const, error: "Role pengguna tidak valid." };
+  }
   const name = data.name.trim();
   if (name.length < 2) {
     return { ok: false as const, error: "Nama minimal 2 karakter." };
@@ -82,7 +95,7 @@ export async function updateUserAccountAction(
 
   await db
     .update(authUser)
-    .set({ name, role: data.role, updatedAt: new Date() })
+    .set({ name, role: parsedRole.data, updatedAt: new Date() })
     .where(eq(authUser.id, userId));
 
   revalidatePath("/admin/users");

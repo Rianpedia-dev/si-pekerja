@@ -2,18 +2,27 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   ClipboardList,
   LayoutDashboard,
-  LogIn,
+  LogOut,
   Menu,
   Moon,
   Sun,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Sheet,
   SheetContent,
@@ -23,11 +32,20 @@ import {
 } from "@/components/ui/sheet";
 import { AppLogo } from "@/components/shared/app-logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { authClient } from "@/lib/auth-client";
 import { APP_NAME } from "@/lib/brand";
+import { isOfflineBrowser, toFriendlyActionError } from "@/lib/error-utils";
+import type { UserAccount } from "@/types/domain";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
-export function PublicNavbar() {
+export function PublicNavbar({
+  user,
+}: {
+  user: Pick<UserAccount, "name" | "email" | "role">;
+}) {
   const pathname = usePathname();
+  const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [menuOpen, setMenuOpen] = React.useState(false);
 
@@ -46,6 +64,21 @@ export function PublicNavbar() {
     mql.addEventListener("change", handleChange);
     return () => mql.removeEventListener("change", handleChange);
   }, []);
+
+  const handleLogout = React.useCallback(async () => {
+    if (isOfflineBrowser()) {
+      toast.info("Koneksi internet terputus. Tidak dapat keluar saat offline.");
+      return;
+    }
+    try {
+      setMenuOpen(false);
+      await authClient.signOut();
+      router.push("/login");
+      router.refresh();
+    } catch (err) {
+      toast.error(toFriendlyActionError(err).error);
+    }
+  }, [router]);
 
   const navItems = [
     {
@@ -78,14 +111,14 @@ export function PublicNavbar() {
                 {APP_NAME}
               </span>
               <span className="hidden text-[10px] leading-tight text-muted-foreground sm:block xl:text-[11px]">
-                Monitoring Publik
+                Monitoring Observer
               </span>
             </span>
           </Link>
 
           <nav
             className="hidden items-center gap-1 md:flex xl:gap-2"
-            aria-label="Navigasi publik"
+            aria-label="Navigasi observer"
           >
             {navItems.map((item) => (
               <Link
@@ -120,13 +153,56 @@ export function PublicNavbar() {
               {menuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
             </Button>
             <ThemeToggle className="hidden md:inline-flex md:size-9 xl:size-11" />
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    className="hidden md:inline-flex h-9 items-center rounded-lg px-2.5 text-left xl:h-11"
+                  >
+                    <div className="flex max-w-[160px] flex-col items-start leading-tight">
+                      <span className="w-full truncate text-xs font-medium text-foreground xl:text-sm">
+                        {user.name}
+                      </span>
+                      <span className="w-full truncate text-[10.5px] capitalize text-muted-foreground">
+                        {user.role}
+                      </span>
+                    </div>
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="flex flex-col gap-0.5 py-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      {user.name}
+                    </span>
+                    <span className="text-[11px] font-normal text-muted-foreground">
+                      {user.email} •{" "}
+                      <span className="capitalize">{user.role}</span>
+                    </span>
+                  </DropdownMenuLabel>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => void handleLogout()}
+                >
+                  <LogOut className="size-3.5" />
+                  <span>Keluar</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
-              className="hidden h-10 px-3 md:inline-flex md:h-9 xl:h-11 xl:px-4 xl:text-base"
-              render={<Link href="/login" />}
-              aria-label="Masuk ke halaman login"
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="hidden md:inline-flex size-9 text-destructive hover:bg-destructive/10 hover:text-destructive xl:size-11"
+              aria-label="Keluar"
+              title="Keluar"
+              onClick={() => void handleLogout()}
             >
-              <LogIn className="size-4 xl:size-[18px]" />
-              <span>Masuk</span>
+              <LogOut className="size-4 xl:size-[18px]" />
             </Button>
           </div>
         </div>
@@ -146,8 +222,8 @@ export function PublicNavbar() {
           }
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Menu publik</SheetTitle>
-            <SheetDescription>Navigasi halaman publik</SheetDescription>
+            <SheetTitle>Menu observer</SheetTitle>
+            <SheetDescription>Navigasi halaman monitoring observer</SheetDescription>
           </SheetHeader>
 
           <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1">
@@ -201,6 +277,15 @@ export function PublicNavbar() {
           </div>
 
           <div className="space-y-2 border-t border-sidebar-border p-2.5">
+            <div className="flex flex-col gap-0.5 rounded-md bg-sidebar-accent/40 px-2.5 py-2">
+              <span className="truncate text-xs font-semibold text-sidebar-foreground">
+                {user.name}
+              </span>
+              <span className="truncate text-[11px] capitalize text-sidebar-foreground/70">
+                {user.email} • {user.role}
+              </span>
+            </div>
+
             <Button
               type="button"
               variant="outline"
@@ -221,12 +306,13 @@ export function PublicNavbar() {
             </Button>
 
             <Button
-              className="h-10 w-full justify-start gap-2.5 text-xs font-medium"
-              render={<Link href="/login" onClick={() => setMenuOpen(false)} />}
-              aria-label="Masuk ke halaman login"
+              type="button"
+              variant="ghost"
+              className="h-10 w-full justify-start gap-2.5 text-xs font-medium text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => void handleLogout()}
             >
-              <LogIn className="size-4" />
-              <span>Masuk</span>
+              <LogOut className="size-4" />
+              <span>Keluar</span>
             </Button>
           </div>
         </SheetContent>

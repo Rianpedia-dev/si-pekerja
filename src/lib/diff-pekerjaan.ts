@@ -6,10 +6,12 @@ import {
   STATUS_META,
 } from "@/lib/format";
 import type {
+  PengajuanDokumentasiItem,
   PengajuanFieldDiff,
   PengajuanGambarCaptionDiff,
   PengajuanGambarItem,
   Pekerjaan,
+  PekerjaanDokumentasi,
   PekerjaanInput,
   PekerjaanGambar,
 } from "@/types/domain";
@@ -25,10 +27,16 @@ export interface PekerjaanDiffGambar {
   captionChanged: PengajuanGambarCaptionDiff[];
 }
 
+export interface PekerjaanDiffDokumentasi {
+  added: PengajuanDokumentasiItem[];
+  removed: PengajuanDokumentasiItem[];
+}
+
 export interface PekerjaanDiff {
   fields: PengajuanFieldDiff[];
   allFields: PengajuanFieldDiff[];
   gambar: PekerjaanDiffGambar;
+  dokumentasi: PekerjaanDiffDokumentasi;
   summary: string;
   hasChanges: boolean;
 }
@@ -47,6 +55,12 @@ const SHORT_LABEL: Record<string, string> = {
   instansiId: "Instansi",
   perusahaanId: "Perusahaan",
   nomorSpk: "No. SPK",
+  jaminanPelaksanaan: "Jaminan Pelaksanaan",
+  jaminanPemeliharaan: "Jaminan Pemeliharaan",
+  bpjs: "BPJS",
+  noSpm: "No. SPM",
+  noSp2d: "No. SP2D",
+  bpjsKetenagakerjaan: "BPJS Ketenagakerjaan",
   rabNominal: "RAB",
   rabFileName: "File RAB",
   dokumentasiFileName: "Dokumentasi",
@@ -112,6 +126,67 @@ function diffGambar(
   return { added, removed, captionChanged };
 }
 
+function dokumentasiItemsFromInput(
+  input: Pick<PekerjaanInput, "dokumentasi" | "dokumentasiFileName" | "dokumentasiFileUrl">
+): PengajuanDokumentasiItem[] {
+  const fromArray = (input.dokumentasi ?? [])
+    .filter((d) => cleanText(d.fileUrl).length > 0)
+    .map((d) => ({
+      id: d.id,
+      fileUrl: d.fileUrl,
+      fileName: cleanText(d.fileName) || "dokumentasi",
+      mimeType: d.mimeType,
+      fileSize: d.fileSize,
+    }));
+  if (fromArray.length > 0) return fromArray;
+  // Backward compatibility untuk snapshot lama yang hanya punya kolom tunggal
+  if (cleanText(input.dokumentasiFileUrl).length > 0) {
+    return [
+      {
+        fileUrl: cleanText(input.dokumentasiFileUrl),
+        fileName: cleanText(input.dokumentasiFileName) || "dokumentasi",
+      },
+    ];
+  }
+  return [];
+}
+
+function diffDokumentasi(
+  before: PengajuanDokumentasiItem[],
+  after: PengajuanDokumentasiItem[]
+): PekerjaanDiffDokumentasi {
+  const beforeUrls = new Set(before.map((d) => d.fileUrl));
+  const afterUrls = new Set(after.map((d) => d.fileUrl));
+  return {
+    added: after.filter((d) => !beforeUrls.has(d.fileUrl)),
+    removed: before.filter((d) => !afterUrls.has(d.fileUrl)),
+  };
+}
+
+export function getEffectiveDokumentasi(
+  p: Pick<Pekerjaan, "id" | "dokumentasi" | "dokumentasiFileName" | "dokumentasiFileUrl" | "createdBy" | "createdAt">
+): PekerjaanDokumentasi[] {
+  if (p.dokumentasi && p.dokumentasi.length > 0) {
+    return p.dokumentasi;
+  }
+  if (p.dokumentasiFileUrl?.trim()) {
+    return [
+      {
+        id: `legacy-${p.id}`,
+        pekerjaanId: p.id,
+        fileUrl: p.dokumentasiFileUrl,
+        fileName: p.dokumentasiFileName?.trim() || "dokumentasi",
+        mimeType: "application/octet-stream",
+        fileSize: 0,
+        urutan: 1,
+        uploadedBy: p.createdBy,
+        createdAt: p.createdAt,
+      },
+    ];
+  }
+  return [];
+}
+
 function fileChanged(
   beforeName: string | null | undefined,
   beforeUrl: string | null | undefined,
@@ -132,6 +207,20 @@ export function pekerjaanToInput(p: Pekerjaan): PekerjaanInput {
     instansiId: p.instansiId,
     perusahaanId: p.perusahaanId,
     nomorSpk: p.nomorSpk ?? null,
+    jaminanPelaksanaan: p.jaminanPelaksanaan ?? null,
+    jaminanPelaksanaanFileName: p.jaminanPelaksanaanFileName ?? null,
+    jaminanPelaksanaanFileUrl: p.jaminanPelaksanaanFileUrl ?? null,
+    jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
+    jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
+    jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
+    bpjs: p.bpjs ?? null,
+    bpjsFileName: p.bpjsFileName ?? null,
+    bpjsFileUrl: p.bpjsFileUrl ?? null,
+    noSpm: p.noSpm ?? null,
+    noSp2d: p.noSp2d ?? null,
+    bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
+    bpjsKetenagakerjaanFileName: p.bpjsKetenagakerjaanFileName ?? null,
+    bpjsKetenagakerjaanFileUrl: p.bpjsKetenagakerjaanFileUrl ?? null,
     rabNominal: p.rabNominal,
     rabFileName: p.rabFileName ?? null,
     rabFileUrl: p.rabFileUrl ?? null,
@@ -154,6 +243,16 @@ export function pekerjaanToInput(p: Pekerjaan): PekerjaanInput {
       uploadedBy: g.uploadedBy,
       createdAt: g.createdAt,
     })),
+    dokumentasi: getEffectiveDokumentasi(p).map((d) => ({
+      id: d.id,
+      fileUrl: d.fileUrl,
+      fileName: d.fileName,
+      mimeType: d.mimeType,
+      fileSize: d.fileSize,
+      urutan: d.urutan,
+      uploadedBy: d.uploadedBy,
+      createdAt: d.createdAt,
+    })),
   };
 }
 
@@ -165,6 +264,18 @@ export function summarizeDaftarPerubahan(items: PengajuanFieldDiff[]): string {
       if ((item.gambarAdded ?? 0) > 0) bits.push(`+${item.gambarAdded} Foto`);
       if ((item.gambarRemoved ?? 0) > 0) bits.push(`-${item.gambarRemoved} Foto`);
       if ((item.captionChanged ?? 0) > 0) bits.push("Caption");
+      continue;
+    }
+    if (item.field === "dokumentasiFileName") {
+      if ((item.dokumentasiAdded ?? 0) > 0) {
+        bits.push(`+${item.dokumentasiAdded} Dok`);
+      }
+      if ((item.dokumentasiRemoved ?? 0) > 0) {
+        bits.push(`-${item.dokumentasiRemoved} Dok`);
+      }
+      if ((item.dokumentasiAdded ?? 0) === 0 && (item.dokumentasiRemoved ?? 0) === 0) {
+        bits.push("Dokumentasi");
+      }
       continue;
     }
     bits.push(SHORT_LABEL[item.field] ?? item.label);
@@ -188,6 +299,12 @@ export function diffPekerjaan(
     gambar.added.length > 0 ||
     gambar.removed.length > 0 ||
     gambar.captionChanged.length > 0;
+
+  const beforeDok = dokumentasiItemsFromInput(before);
+  const afterDok = dokumentasiItemsFromInput(after);
+  const dokumentasi = diffDokumentasi(beforeDok, afterDok);
+  const dokumentasiChanged =
+    dokumentasi.added.length > 0 || dokumentasi.removed.length > 0;
 
   const beforeGambarCount = gambarItems(before.gambar).length;
   const afterGambarCount = gambarItems(after.gambar).length;
@@ -213,23 +330,82 @@ export function diffPekerjaan(
     {
       field: "dokumentasiFileName",
       label: "File Dokumentasi",
-      sebelum: cleanText(before.dokumentasiFileName) || "-",
-      sesudah: cleanText(after.dokumentasiFileName) || "-",
-      kind: "file",
-      changed: fileChanged(
-        before.dokumentasiFileName,
-        before.dokumentasiFileUrl,
-        after.dokumentasiFileName,
-        after.dokumentasiFileUrl
-      ),
-      sebelumUrl: before.dokumentasiFileUrl ?? null,
-      sesudahUrl: after.dokumentasiFileUrl ?? null,
+      sebelum: beforeDok.length > 0 ? `${beforeDok.length} file` : "-",
+      sesudah: afterDok.length > 0 ? `${afterDok.length} file` : "-",
+      kind: "dokumentasi",
+      changed: dokumentasiChanged,
+      sebelumUrl: beforeDok[0]?.fileUrl ?? null,
+      sesudahUrl: afterDok[0]?.fileUrl ?? null,
+      dokumentasiAdded: dokumentasi.added.length,
+      dokumentasiRemoved: dokumentasi.removed.length,
     },
     fieldText("nilaiKontrak", "Nilai Kontrak", formatRupiah(num(before.nilaiKontrak)), formatRupiah(num(after.nilaiKontrak)), "money", !sameNum(num(before.nilaiKontrak), num(after.nilaiKontrak))),
     fieldText("masaMulai", "Masa Mulai", formatTanggalID(before.masaMulai), formatTanggalID(after.masaMulai), "date", before.masaMulai !== after.masaMulai),
     fieldText("masaSelesai", "Masa Selesai", formatTanggalID(before.masaSelesai), formatTanggalID(after.masaSelesai), "date", before.masaSelesai !== after.masaSelesai),
     fieldText("bobotProgres", "Bobot Progres", formatPersen(num(before.bobotProgres)), formatPersen(num(after.bobotProgres)), "percent", !sameNum(num(before.bobotProgres), num(after.bobotProgres))),
     fieldText("status", "Status", STATUS_META[before.status].label, STATUS_META[after.status].label, "status", before.status !== after.status),
+    {
+      field: "jaminanPelaksanaan",
+      label: "Jaminan Pelaksanaan",
+      sebelum: cleanText(before.jaminanPelaksanaanFileName) || "-",
+      sesudah: cleanText(after.jaminanPelaksanaanFileName) || "-",
+      kind: "file",
+      changed: fileChanged(
+        before.jaminanPelaksanaanFileName,
+        before.jaminanPelaksanaanFileUrl,
+        after.jaminanPelaksanaanFileName,
+        after.jaminanPelaksanaanFileUrl
+      ),
+      sebelumUrl: before.jaminanPelaksanaanFileUrl ?? null,
+      sesudahUrl: after.jaminanPelaksanaanFileUrl ?? null,
+    },
+    {
+      field: "jaminanPemeliharaan",
+      label: "Jaminan Pemeliharaan",
+      sebelum: cleanText(before.jaminanPemeliharaanFileName) || "-",
+      sesudah: cleanText(after.jaminanPemeliharaanFileName) || "-",
+      kind: "file",
+      changed: fileChanged(
+        before.jaminanPemeliharaanFileName,
+        before.jaminanPemeliharaanFileUrl,
+        after.jaminanPemeliharaanFileName,
+        after.jaminanPemeliharaanFileUrl
+      ),
+      sebelumUrl: before.jaminanPemeliharaanFileUrl ?? null,
+      sesudahUrl: after.jaminanPemeliharaanFileUrl ?? null,
+    },
+    {
+      field: "bpjs",
+      label: "BPJS",
+      sebelum: cleanText(before.bpjsFileName) || "-",
+      sesudah: cleanText(after.bpjsFileName) || "-",
+      kind: "file",
+      changed: fileChanged(
+        before.bpjsFileName,
+        before.bpjsFileUrl,
+        after.bpjsFileName,
+        after.bpjsFileUrl
+      ),
+      sebelumUrl: before.bpjsFileUrl ?? null,
+      sesudahUrl: after.bpjsFileUrl ?? null,
+    },
+    fieldText("noSpm", "No. SPM", cleanText(before.noSpm) || "-", cleanText(after.noSpm) || "-", "text", cleanText(before.noSpm) !== cleanText(after.noSpm)),
+    fieldText("noSp2d", "No. SP2D", cleanText(before.noSp2d) || "-", cleanText(after.noSp2d) || "-", "text", cleanText(before.noSp2d) !== cleanText(after.noSp2d)),
+    {
+      field: "bpjsKetenagakerjaan",
+      label: "BPJS Ketenagakerjaan",
+      sebelum: cleanText(before.bpjsKetenagakerjaanFileName) || "-",
+      sesudah: cleanText(after.bpjsKetenagakerjaanFileName) || "-",
+      kind: "file",
+      changed: fileChanged(
+        before.bpjsKetenagakerjaanFileName,
+        before.bpjsKetenagakerjaanFileUrl,
+        after.bpjsKetenagakerjaanFileName,
+        after.bpjsKetenagakerjaanFileUrl
+      ),
+      sebelumUrl: before.bpjsKetenagakerjaanFileUrl ?? null,
+      sesudahUrl: after.bpjsKetenagakerjaanFileUrl ?? null,
+    },
     fieldText("keterangan", "Keterangan", cleanText(before.keterangan) || "-", cleanText(after.keterangan) || "-", "text", cleanText(before.keterangan) !== cleanText(after.keterangan)),
     {
       field: "gambar",
@@ -253,6 +429,7 @@ export function diffPekerjaan(
     fields: changedFields,
     allFields: specs,
     gambar,
+    dokumentasi,
     summary,
     hasChanges: changedFields.length > 0,
   };

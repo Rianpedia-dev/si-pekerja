@@ -5,6 +5,7 @@ import { and, eq, isNull, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   pekerjaan,
+  pekerjaanDokumentasi,
   pekerjaanGambar,
   pekerjaanRiwayat,
 } from "@/db/schema";
@@ -24,6 +25,36 @@ import type {
   PekerjaanStatus,
 } from "@/types/domain";
 
+function resolveNormalizedDokumentasi(
+  input: {
+    dokumentasi?: Array<{
+      fileUrl: string;
+      fileName: string;
+      mimeType: string;
+      fileSize: number;
+    }>;
+    dokumentasiFileName?: string | null;
+    dokumentasiFileUrl?: string | null;
+  },
+  hadExplicitArray: boolean
+) {
+  const list = input.dokumentasi ?? [];
+  if (list.length > 0) {
+    return list;
+  }
+  if (!hadExplicitArray && input.dokumentasiFileUrl?.trim()) {
+    return [
+      {
+        fileUrl: input.dokumentasiFileUrl.trim(),
+        fileName: input.dokumentasiFileName?.trim() || "dokumentasi",
+        mimeType: "application/octet-stream",
+        fileSize: 0,
+      },
+    ];
+  }
+  return [];
+}
+
 function revalidatePekerjaanSurfaces(pekerjaanId?: string) {
   revalidatePath("/");
   revalidatePath("/data-pekerjaan");
@@ -36,7 +67,10 @@ function revalidatePekerjaanSurfaces(pekerjaanId?: string) {
 export async function generateNextNomorAction(
   kategori?: PekerjaanKategori
 ): Promise<string> {
-  await requireServerSession();
+  const { user } = await requireServerSession();
+  if (user.role === "observer") {
+    throw new Error("FORBIDDEN: Role Observer tidak dapat membuat nomor pekerjaan.");
+  }
   const settings = await getPengaturanSistem();
   const prefix =
     kategori === "PENGADAAN_BARANG_JASA"
@@ -61,6 +95,12 @@ export async function generateNextNomorAction(
 
 export async function createPekerjaanAction(rawInput: PekerjaanInput) {
   const { user } = await requireServerSession();
+  if (user.role === "observer") {
+    return {
+      ok: false as const,
+      error: "Role Observer hanya memiliki akses monitoring.",
+    };
+  }
   const perm = await auth.api.userHasPermission({
     body: {
       userId: user.id,
@@ -79,6 +119,11 @@ export async function createPekerjaanAction(rawInput: PekerjaanInput) {
     };
   }
   const input = parsed.data;
+  const dokumentasiItems = resolveNormalizedDokumentasi(
+    input,
+    Array.isArray(rawInput.dokumentasi)
+  );
+  const firstDok = dokumentasiItems[0] ?? null;
 
   const existingNomer = await db
     .select({ id: pekerjaan.id })
@@ -102,11 +147,25 @@ export async function createPekerjaanAction(rawInput: PekerjaanInput) {
       instansiId: input.instansiId,
       perusahaanId: input.perusahaanId,
       nomorSpk: input.nomorSpk?.trim() || null,
+      jaminanPelaksanaan: input.jaminanPelaksanaan?.trim() || null,
+      jaminanPelaksanaanFileName: input.jaminanPelaksanaanFileName ?? null,
+      jaminanPelaksanaanFileUrl: input.jaminanPelaksanaanFileUrl ?? null,
+      jaminanPemeliharaan: input.jaminanPemeliharaan?.trim() || null,
+      jaminanPemeliharaanFileName: input.jaminanPemeliharaanFileName ?? null,
+      jaminanPemeliharaanFileUrl: input.jaminanPemeliharaanFileUrl ?? null,
+      bpjs: input.bpjs?.trim() || null,
+      bpjsFileName: input.bpjsFileName ?? null,
+      bpjsFileUrl: input.bpjsFileUrl ?? null,
+      noSpm: input.noSpm?.trim() || null,
+      noSp2d: input.noSp2d?.trim() || null,
+      bpjsKetenagakerjaan: input.bpjsKetenagakerjaan?.trim() || null,
+      bpjsKetenagakerjaanFileName: input.bpjsKetenagakerjaanFileName ?? null,
+      bpjsKetenagakerjaanFileUrl: input.bpjsKetenagakerjaanFileUrl ?? null,
       rabNominal: input.rabNominal.toFixed(2),
       rabFileName: input.rabFileName ?? null,
       rabFileUrl: input.rabFileUrl ?? null,
-      dokumentasiFileName: input.dokumentasiFileName ?? null,
-      dokumentasiFileUrl: input.dokumentasiFileUrl ?? null,
+      dokumentasiFileName: firstDok?.fileName ?? null,
+      dokumentasiFileUrl: firstDok?.fileUrl ?? null,
       nilaiKontrak: input.nilaiKontrak.toFixed(2),
       masaMulai: input.masaMulai,
       masaSelesai: input.masaSelesai,
@@ -127,6 +186,20 @@ export async function createPekerjaanAction(rawInput: PekerjaanInput) {
         mimeType: g.mimeType,
         fileSize: g.fileSize,
         caption: g.caption ?? "",
+        urutan: i + 1,
+        uploadedBy: user.id,
+      }))
+    );
+  }
+
+  if (dokumentasiItems.length > 0) {
+    await db.insert(pekerjaanDokumentasi).values(
+      dokumentasiItems.map((d, i) => ({
+        pekerjaanId: created.id,
+        fileUrl: d.fileUrl,
+        fileName: d.fileName,
+        mimeType: d.mimeType,
+        fileSize: d.fileSize,
         urutan: i + 1,
         uploadedBy: user.id,
       }))
@@ -158,7 +231,9 @@ export async function updatePekerjaanAction(
     return {
       ok: false as const,
       error:
-        "Operator hanya dapat menginput data. Untuk perubahan atau edit, silakan hubungi Administrator.",
+        user.role === "observer"
+          ? "Role Observer hanya memiliki akses monitoring."
+          : "Operator hanya dapat menginput data. Untuk perubahan atau edit, silakan hubungi Administrator.",
     };
   }
 
@@ -180,6 +255,11 @@ export async function updatePekerjaanAction(
     };
   }
   const input = parsed.data;
+  const dokumentasiItems = resolveNormalizedDokumentasi(
+    input,
+    Array.isArray(rawInput.dokumentasi)
+  );
+  const firstDok = dokumentasiItems[0] ?? null;
 
   const dup = await db
     .select({ id: pekerjaan.id })
@@ -209,11 +289,25 @@ export async function updatePekerjaanAction(
       instansiId: input.instansiId,
       perusahaanId: input.perusahaanId,
       nomorSpk: input.nomorSpk?.trim() || null,
+      jaminanPelaksanaan: input.jaminanPelaksanaan?.trim() || null,
+      jaminanPelaksanaanFileName: input.jaminanPelaksanaanFileName ?? null,
+      jaminanPelaksanaanFileUrl: input.jaminanPelaksanaanFileUrl ?? null,
+      jaminanPemeliharaan: input.jaminanPemeliharaan?.trim() || null,
+      jaminanPemeliharaanFileName: input.jaminanPemeliharaanFileName ?? null,
+      jaminanPemeliharaanFileUrl: input.jaminanPemeliharaanFileUrl ?? null,
+      bpjs: input.bpjs?.trim() || null,
+      bpjsFileName: input.bpjsFileName ?? null,
+      bpjsFileUrl: input.bpjsFileUrl ?? null,
+      noSpm: input.noSpm?.trim() || null,
+      noSp2d: input.noSp2d?.trim() || null,
+      bpjsKetenagakerjaan: input.bpjsKetenagakerjaan?.trim() || null,
+      bpjsKetenagakerjaanFileName: input.bpjsKetenagakerjaanFileName ?? null,
+      bpjsKetenagakerjaanFileUrl: input.bpjsKetenagakerjaanFileUrl ?? null,
       rabNominal: input.rabNominal.toFixed(2),
       rabFileName: input.rabFileName ?? null,
       rabFileUrl: input.rabFileUrl ?? null,
-      dokumentasiFileName: input.dokumentasiFileName ?? null,
-      dokumentasiFileUrl: input.dokumentasiFileUrl ?? null,
+      dokumentasiFileName: firstDok?.fileName ?? null,
+      dokumentasiFileUrl: firstDok?.fileUrl ?? null,
       nilaiKontrak: input.nilaiKontrak.toFixed(2),
       masaMulai: input.masaMulai,
       masaSelesai: input.masaSelesai,
@@ -236,6 +330,24 @@ export async function updatePekerjaanAction(
         mimeType: g.mimeType,
         fileSize: g.fileSize,
         caption: g.caption ?? "",
+        urutan: i + 1,
+        uploadedBy: user.id,
+      }))
+    );
+  }
+
+  // Sinkronkan lampiran dokumentasi
+  await db
+    .delete(pekerjaanDokumentasi)
+    .where(eq(pekerjaanDokumentasi.pekerjaanId, id));
+  if (dokumentasiItems.length > 0) {
+    await db.insert(pekerjaanDokumentasi).values(
+      dokumentasiItems.map((d, i) => ({
+        pekerjaanId: id,
+        fileUrl: d.fileUrl,
+        fileName: d.fileName,
+        mimeType: d.mimeType,
+        fileSize: d.fileSize,
         urutan: i + 1,
         uploadedBy: user.id,
       }))
@@ -277,7 +389,9 @@ export async function quickUpdateProgresAction(params: {
     return {
       ok: false as const,
       error:
-        "Operator hanya dapat menginput data. Untuk perubahan bobot atau status, silakan hubungi Administrator.",
+        user.role === "observer"
+          ? "Role Observer hanya memiliki akses monitoring."
+          : "Operator hanya dapat menginput data. Untuk perubahan bobot atau status, silakan hubungi Administrator.",
     };
   }
 

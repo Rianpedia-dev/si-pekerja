@@ -20,6 +20,13 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  if (session.user.role === "observer" && segments[0] !== "images") {
+    return NextResponse.json(
+      { error: "Forbidden: Role Observer hanya dapat mengakses gambar monitoring." },
+      { status: 403 }
+    );
+  }
+
   const resolved = resolveStoredFilePath(segments);
   if (!resolved) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });

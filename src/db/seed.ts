@@ -6,6 +6,8 @@ import {
   instansi,
   notifikasiMasa,
   pekerjaan,
+  pekerjaanDokumentasi,
+  pekerjaanGambar,
   pekerjaanRiwayat,
   pengajuanPerubahan,
   pengaturan,
@@ -14,13 +16,13 @@ import {
 import { auth } from "@/lib/auth";
 import { createInitialDemoDatabase } from "@/lib/mock-data";
 import { computeDeadlineInfo, isNotifLevel } from "@/lib/deadline";
-import type { PekerjaanInput } from "@/types/domain";
+import type { PekerjaanInput, UserRole } from "@/types/domain";
 
 async function ensureUser(params: {
   name: string;
   email: string;
   password: string;
-  role: "admin" | "operator";
+  role: UserRole;
   banned?: boolean;
 }) {
   const existing = await db
@@ -52,35 +54,71 @@ async function ensureUser(params: {
   return created.user.id;
 }
 
+async function resolveFallbackUsers() {
+  const allUsers = await db.select().from(authUser);
+  const adminFallback =
+    allUsers.find((u) => u.role === "admin" && !u.banned)?.id ??
+    allUsers.find((u) => u.role === "admin")?.id ??
+    allUsers[0]?.id;
+  const operators = allUsers.filter((u) => u.role === "operator" && !u.banned);
+  const op1Fallback = operators[0]?.id ?? adminFallback;
+  const op2Fallback = operators[1]?.id ?? op1Fallback ?? adminFallback;
+
+  return { adminFallback, op1Fallback, op2Fallback };
+}
+
 async function main() {
   console.log("Mulai seeding database Supabase...");
 
-  // 1. Seed Users via Better Auth
-  const adminId = await ensureUser({
-    name: "Budi Santoso",
-    email: "admin@sipekerja.go.id",
-    password: "Password123!",
-    role: "admin",
-  });
-  const op1Id = await ensureUser({
-    name: "Rina Lestari",
-    email: "operator@sipekerja.go.id",
-    password: "Password123!",
-    role: "operator",
-  });
-  const op2Id = await ensureUser({
-    name: "Ahmad Fauzi",
-    email: "ahmad.fauzi@sipekerja.go.id",
-    password: "Password123!",
-    role: "operator",
-  });
-  await ensureUser({
-    name: "Dedi Kurniawan",
-    email: "dedi.k@sipekerja.go.id",
-    password: "Password123!",
-    role: "operator",
-    banned: true,
-  });
+  // 1. Pastikan akun demo tersedia (tanpa mengubah akun yang sudah ada)
+  const existingUsers = await db.select().from(authUser);
+  let adminId: string;
+  let op1Id: string;
+  let op2Id: string;
+
+  if (existingUsers.length === 0) {
+    adminId = await ensureUser({
+      name: "Budi Santoso",
+      email: "admin@sipekerja.go.id",
+      password: "Password123!",
+      role: "admin",
+    });
+    op1Id = await ensureUser({
+      name: "Rina Lestari",
+      email: "operator@sipekerja.go.id",
+      password: "Password123!",
+      role: "operator",
+    });
+    op2Id = await ensureUser({
+      name: "Ahmad Fauzi",
+      email: "ahmad.fauzi@sipekerja.go.id",
+      password: "Password123!",
+      role: "operator",
+    });
+    await ensureUser({
+      name: "Dedi Kurniawan",
+      email: "dedi.k@sipekerja.go.id",
+      password: "Password123!",
+      role: "operator",
+      banned: true,
+    });
+    await ensureUser({
+      name: "Observer Monitoring",
+      email: "observer@sipekerja.go.id",
+      password: "Password123!",
+      role: "observer",
+    });
+  } else {
+    const byEmail = new Map(existingUsers.map((u) => [u.email, u.id]));
+    const fallback = await resolveFallbackUsers();
+    adminId = byEmail.get("admin@sipekerja.go.id") ?? fallback.adminFallback;
+    op1Id = byEmail.get("operator@sipekerja.go.id") ?? fallback.op1Fallback;
+    op2Id =
+      byEmail.get("ahmad.fauzi@sipekerja.go.id") ?? fallback.op2Fallback;
+    console.log(
+      `Memakai ${existingUsers.length} akun yang sudah ada di better_auth.user (tidak diubah).`
+    );
+  }
 
   const userIdMap: Record<string, string> = {
     "usr-admin-1": adminId,
@@ -148,9 +186,11 @@ async function main() {
     }
   }
 
-  // 5. Seed Pekerjaan + Riwayat + Notifikasi
+  // 5. Seed Pekerjaan + Gambar + Dokumentasi + Riwayat + Notifikasi
   const pkjMap: Record<string, string> = {};
   const pkjUpdatedAtMap: Record<string, Date> = {};
+  let notifIndex = 0;
+
   const existingPkj = await db.select().from(pekerjaan).limit(1);
   if (!existingPkj[0]) {
     for (const p of demo.pekerjaan) {
@@ -166,6 +206,20 @@ async function main() {
           instansiId: instansiMap[p.instansiId],
           perusahaanId: perusahaanMap[p.perusahaanId],
           nomorSpk: p.nomorSpk ?? null,
+          jaminanPelaksanaan: p.jaminanPelaksanaan ?? null,
+          jaminanPelaksanaanFileName: p.jaminanPelaksanaanFileName ?? null,
+          jaminanPelaksanaanFileUrl: p.jaminanPelaksanaanFileUrl ?? null,
+          jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
+          jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
+          jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
+          bpjs: p.bpjs ?? null,
+          bpjsFileName: p.bpjsFileName ?? null,
+          bpjsFileUrl: p.bpjsFileUrl ?? null,
+          noSpm: p.noSpm ?? null,
+          noSp2d: p.noSp2d ?? null,
+          bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
+          bpjsKetenagakerjaanFileName: p.bpjsKetenagakerjaanFileName ?? null,
+          bpjsKetenagakerjaanFileUrl: p.bpjsKetenagakerjaanFileUrl ?? null,
           rabNominal: p.rabNominal.toFixed(2),
           rabFileName: p.rabFileName ?? null,
           rabFileUrl: p.rabFileUrl ?? null,
@@ -179,13 +233,58 @@ async function main() {
           keterangan: p.keterangan,
           createdBy: creatorId,
           updatedBy: updaterId,
+          createdAt: new Date(p.createdAt),
+          updatedAt: new Date(p.updatedAt),
         })
         .returning();
 
       pkjMap[p.id] = inserted.id;
       pkjUpdatedAtMap[p.id] = inserted.updatedAt;
 
-      // Buat notifikasi masa jika relevan
+      // Insert seluruh gambar lapangan
+      if (p.gambar && p.gambar.length > 0) {
+        await db.insert(pekerjaanGambar).values(
+          p.gambar.map((g, idx) => ({
+            pekerjaanId: inserted.id,
+            fileUrl: g.fileUrl,
+            fileName: g.fileName,
+            mimeType: g.mimeType,
+            fileSize: g.fileSize,
+            caption: g.caption,
+            urutan: g.urutan ?? idx + 1,
+            uploadedBy: userIdMap[g.uploadedBy] ?? creatorId,
+            createdAt: new Date(g.createdAt),
+          }))
+        );
+      }
+
+      // Insert seluruh dokumentasi (multi-file) atau fallback legacy single-file
+      if (p.dokumentasi && p.dokumentasi.length > 0) {
+        await db.insert(pekerjaanDokumentasi).values(
+          p.dokumentasi.map((d, idx) => ({
+            pekerjaanId: inserted.id,
+            fileUrl: d.fileUrl,
+            fileName: d.fileName,
+            mimeType: d.mimeType,
+            fileSize: d.fileSize,
+            urutan: d.urutan ?? idx + 1,
+            uploadedBy: userIdMap[d.uploadedBy] ?? creatorId,
+            createdAt: new Date(d.createdAt),
+          }))
+        );
+      } else if (p.dokumentasiFileUrl) {
+        await db.insert(pekerjaanDokumentasi).values({
+          pekerjaanId: inserted.id,
+          fileUrl: p.dokumentasiFileUrl,
+          fileName: p.dokumentasiFileName?.trim() || "dokumentasi",
+          mimeType: "application/pdf",
+          fileSize: 0,
+          urutan: 1,
+          uploadedBy: creatorId,
+        });
+      }
+
+      // Buat notifikasi masa jika relevan; tandai 2 notifikasi sebagai sudah dibaca
       const info = computeDeadlineInfo(
         p.masaMulai,
         p.masaSelesai,
@@ -203,6 +302,9 @@ async function main() {
                 ? `KRITIS: Pekerjaan "${p.namaPekerjaan}" (${p.nomer}) tersisa ${info.sisaHari} hari lagi (bobot ${p.bobotProgres}%). Segera tindak lanjuti.`
                 : `Peringatan: Pekerjaan "${p.namaPekerjaan}" (${p.nomer}) mendekati akhir masa pelaksanaan (${info.sisaHari} hari lagi, bobot ${p.bobotProgres}%).`;
 
+        const markRead = notifIndex < 2;
+        notifIndex += 1;
+
         await db
           .insert(notifikasiMasa)
           .values({
@@ -210,6 +312,9 @@ async function main() {
             level: info.level,
             targetDate: p.masaSelesai,
             pesan,
+            isRead: markRead,
+            readAt: markRead ? new Date() : null,
+            readBy: markRead ? adminId : null,
           })
           .onConflictDoNothing();
       }
@@ -226,46 +331,16 @@ async function main() {
         statusBaru: r.statusBaru,
         catatan: r.catatan,
         changedBy: userIdMap[r.changedBy] ?? adminId,
+        createdAt: new Date(r.createdAt),
       });
     }
+    console.log(
+      `Seed pekerjaan selesai: ${demo.pekerjaan.length} data pekerjaan ditambahkan.`
+    );
   } else {
-    // Backfill kolom baru (nomor_spk & dokumentasi) pada data seed yang sudah ada
-    let backfilledCount = 0;
-    for (const p of demo.pekerjaan) {
-      const [row] = await db
-        .select({
-          id: pekerjaan.id,
-          kategori: pekerjaan.kategori,
-          nomorSpk: pekerjaan.nomorSpk,
-          dokumentasiFileName: pekerjaan.dokumentasiFileName,
-          dokumentasiFileUrl: pekerjaan.dokumentasiFileUrl,
-        })
-        .from(pekerjaan)
-        .where(and(eq(pekerjaan.nomer, p.nomer), isNull(pekerjaan.deletedAt)))
-        .limit(1);
-
-      if (!row) continue;
-
-      pkjMap[p.id] = row.id;
-
-      const patch: Partial<typeof pekerjaan.$inferInsert> = {};
-      if (row.kategori !== p.kategori && p.kategori === "REHAB_RENOVASI") {
-        patch.kategori = p.kategori;
-      }
-      if (!row.nomorSpk && p.nomorSpk) patch.nomorSpk = p.nomorSpk;
-      if (!row.dokumentasiFileName && p.dokumentasiFileName) {
-        patch.dokumentasiFileName = p.dokumentasiFileName;
-      }
-      if (!row.dokumentasiFileUrl && p.dokumentasiFileUrl) {
-        patch.dokumentasiFileUrl = p.dokumentasiFileUrl;
-      }
-
-      if (Object.keys(patch).length > 0) {
-        await db.update(pekerjaan).set(patch).where(eq(pekerjaan.id, row.id));
-        backfilledCount += 1;
-      }
-    }
-    console.log(`Backfill kolom baru selesai: ${backfilledCount} baris diperbarui.`);
+    console.log(
+      "Tabel pekerjaan sudah berisi data — lewati insert ulang pekerjaan (idempoten)."
+    );
   }
 
   // 6. Seed Pengajuan Perubahan oleh Operator (idempoten per item)
@@ -278,9 +353,7 @@ async function main() {
     .from(pengajuanPerubahan);
 
   const existingReasonKeys = new Set(
-    existingPengajuanRows.map(
-      (r) => `${r.pekerjaanId}::${r.alasanPengajuan}`
-    )
+    existingPengajuanRows.map((r) => `${r.pekerjaanId}::${r.alasanPengajuan}`)
   );
   const pendingPkjIds = new Set(
     existingPengajuanRows
@@ -299,6 +372,12 @@ async function main() {
       ...g,
       uploadedBy: g.uploadedBy
         ? userIdMap[g.uploadedBy] ?? g.uploadedBy
+        : fallbackUserId,
+    })),
+    dokumentasi: (input.dokumentasi ?? []).map((d) => ({
+      ...d,
+      uploadedBy: d.uploadedBy
+        ? userIdMap[d.uploadedBy] ?? d.uploadedBy
         : fallbackUserId,
     })),
   });
@@ -349,7 +428,9 @@ async function main() {
         : null,
       daftarPerubahan: item.daftarPerubahan,
       baseUpdatedAt,
-      ditinjauOleh: item.ditinjauOleh ? userIdMap[item.ditinjauOleh] ?? adminId : null,
+      ditinjauOleh: item.ditinjauOleh
+        ? userIdMap[item.ditinjauOleh] ?? adminId
+        : null,
       catatanAdmin: item.catatanAdmin,
       ditinjauAt: item.ditinjauAt ? new Date(item.ditinjauAt) : null,
       createdAt: new Date(item.createdAt),
@@ -360,11 +441,11 @@ async function main() {
     if (item.status === "MENUNGGU") pendingPkjIds.add(targetPkjId);
     seededPengajuan += 1;
   }
-  console.log(`Seed pengajuan perubahan selesai: ${seededPengajuan} data ditambahkan.`);
+  console.log(
+    `Seed pengajuan perubahan selesai: ${seededPengajuan} data ditambahkan.`
+  );
 
   console.log("Seeding selesai!");
-  console.log("Akun Admin   : admin@sipekerja.go.id / Password123!");
-  console.log("Akun Operator: operator@sipekerja.go.id / Password123!");
   await pgClient.end();
 }
 

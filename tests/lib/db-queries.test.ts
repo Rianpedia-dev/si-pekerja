@@ -89,6 +89,7 @@ describe("db-queries", () => {
     mockSelectQueue.push([{ id: "per-1", nama: "PT Jaya", kontak: "021", alamat: "Jkt", createdAt: new Date("2026-01-01") }]); // perusahaan
     mockSelectQueue.push([]); // pekerjaan
     mockSelectQueue.push([]); // gambar
+    mockSelectQueue.push([]); // dokumentasi
     mockSelectQueue.push([]); // riwayat
     mockSelectQueue.push([]); // notif
     mockSelectQueue.push([
@@ -164,6 +165,7 @@ describe("db-queries", () => {
     ]);
     mockSelectQueue.push([{ id: "per-1", nama: "PT Karya" }]);
     mockSelectQueue.push([{ pekerjaanId: "pkj-1" }, { pekerjaanId: "pkj-1" }]);
+    mockSelectQueue.push([{ pekerjaanId: "pkj-1" }, { pekerjaanId: "pkj-1" }, { pekerjaanId: "pkj-1" }]);
 
     const res = await queryFilteredPekerjaanForExport({
       userId: "usr-admin-1",
@@ -177,5 +179,51 @@ describe("db-queries", () => {
     expect(res.rows[0].nomer).toBe("PKJ-2026-001");
     expect(res.rows[0].kategori).toBe("PENGADAAN_BARANG_JASA");
     expect(res.rows[0].gambarCount).toBe(2);
+    expect(res.rows[0].dokumentasiCount).toBe(3);
+  });
+
+  it("excludes DRAFT rows when excludeDraft is true", async () => {
+    mockSelectQueue.push([{ key: "sistem", value: DEFAULT_PENGATURAN }]);
+    mockSelectQueue.push([
+      {
+        id: "pkj-draft",
+        kategori: "PENGADAAN_BARANG_JASA",
+        nomer: "PKJ-2026-003",
+        namaPekerjaan: "Rencana Draft",
+        instansiId: "ins-1",
+        perusahaanId: "per-1",
+        rabNominal: "100000.00",
+        nilaiKontrak: "90000.00",
+        masaMulai: "2026-01-01",
+        masaSelesai: "2026-05-01",
+        bobotProgres: "0.00",
+        status: "DRAFT",
+      },
+      {
+        id: "pkj-active",
+        kategori: "PENGADAAN_BARANG_JASA",
+        nomer: "PKJ-2026-004",
+        namaPekerjaan: "Pekerjaan Aktif",
+        instansiId: "ins-1",
+        perusahaanId: "per-1",
+        rabNominal: "200000.00",
+        nilaiKontrak: "180000.00",
+        masaMulai: "2026-01-01",
+        masaSelesai: "2026-05-01",
+        bobotProgres: "50.00",
+        status: "BERJALAN",
+      },
+    ]);
+    mockSelectQueue.push([{ id: "ins-1", nama: "Dinas PU" }]);
+    mockSelectQueue.push([{ id: "per-1", nama: "PT Karya" }]);
+    mockSelectQueue.push([]);
+    mockSelectQueue.push([]);
+
+    const excluded = await queryFilteredPekerjaanForExport({
+      userId: "usr-admin-1",
+      isAdmin: true,
+      excludeDraft: true,
+    });
+    expect(excluded.rows.map((r) => r.id)).toEqual(["pkj-active"]);
   });
 });

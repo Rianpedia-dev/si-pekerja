@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { NetworkStatusBanner } from "@/components/layout/network-status-banner";
 import { SiteBackground } from "@/components/layout/site-background";
-import { APP_TITLE } from "@/lib/brand";
+import { APP_FAVICON_SRC, APP_TITLE } from "@/lib/brand";
 import "./globals.css";
 
 const inter = Inter({
@@ -27,6 +27,11 @@ export const metadata: Metadata = {
   title: APP_TITLE,
   description:
     "Web app pencatatan pekerjaan, monitoring bobot progres, notifikasi masa pelaksanaan, dan pelaporan Excel/PDF.",
+  icons: {
+    icon: [{ url: APP_FAVICON_SRC, type: "image/png" }],
+    shortcut: APP_FAVICON_SRC,
+    apple: APP_FAVICON_SRC,
+  },
 };
 
 export default function RootLayout({

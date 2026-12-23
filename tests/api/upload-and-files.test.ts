@@ -24,6 +24,18 @@ const adminSession = {
   },
 };
 
+const observerSession = {
+  sessionId: "sess-obs-1",
+  user: {
+    id: "usr-obs-1",
+    name: "Observer",
+    email: "observer@sipekerja.go.id",
+    role: "observer" as const,
+    banned: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+};
+
 describe("API /api/upload and /api/files/[...path]", () => {
   let tempDir = "";
   let uploadPOST: typeof import("@/app/api/upload/route").POST;
@@ -387,5 +399,42 @@ describe("API /api/upload and /api/files/[...path]", () => {
       { params: Promise.resolve({ path: ["images", "missing.png"] }) }
     );
     expect(missingRes.status).toBe(404);
+  });
+
+  it("blocks observer from uploading files and accessing non-image documents", async () => {
+    mockGetServerSession.mockResolvedValue(observerSession);
+
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const fd = new FormData();
+    fd.append("file", new File([pngBytes], "test.png", { type: "image/png" }));
+    fd.append("kind", "image");
+
+    const uploadRes = await uploadPOST(
+      new NextRequest("http://localhost:3000/api/upload", {
+        method: "POST",
+        body: fd,
+      })
+    );
+    expect(uploadRes.status).toBe(403);
+
+    const rabRes = await filesGET(
+      new NextRequest("http://localhost:3000/api/files/rab/secret.pdf"),
+      { params: Promise.resolve({ path: ["rab", "secret.pdf"] }) }
+    );
+    expect(rabRes.status).toBe(403);
+
+    const docRes = await filesGET(
+      new NextRequest("http://localhost:3000/api/files/dokumentasi/doc.pdf"),
+      { params: Promise.resolve({ path: ["dokumentasi", "doc.pdf"] }) }
+    );
+    expect(docRes.status).toBe(403);
+
+    const imgRes = await filesGET(
+      new NextRequest("http://localhost:3000/api/files/images/missing.png"),
+      { params: Promise.resolve({ path: ["images", "missing.png"] }) }
+    );
+    expect(imgRes.status).toBe(404);
   });
 });

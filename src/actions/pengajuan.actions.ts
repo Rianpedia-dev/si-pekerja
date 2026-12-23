@@ -7,6 +7,7 @@ import { user as authUser } from "@/db/auth-schema";
 import {
   instansi,
   pekerjaan,
+  pekerjaanDokumentasi,
   pekerjaanGambar,
   pekerjaanRiwayat,
   pengajuanPerubahan,
@@ -56,11 +57,20 @@ function revalidatePengajuanSurfaces(pekerjaanId?: string, includePublic = false
 
 type JobRow = typeof pekerjaan.$inferSelect;
 type GambarRow = typeof pekerjaanGambar.$inferSelect;
+type DokumentasiRow = typeof pekerjaanDokumentasi.$inferSelect;
 
 function normalizeUsulan(
-  input: Omit<PekerjaanInput, "gambar"> & {
+  input: Omit<PekerjaanInput, "gambar" | "dokumentasi"> & {
     gambar?: Array<
       Partial<PekerjaanInput["gambar"][number]> & {
+        fileUrl: string;
+        fileName: string;
+        mimeType: string;
+        fileSize: number;
+      }
+    >;
+    dokumentasi?: Array<
+      Partial<NonNullable<PekerjaanInput["dokumentasi"]>[number]> & {
         fileUrl: string;
         fileName: string;
         mimeType: string;
@@ -70,13 +80,39 @@ function normalizeUsulan(
   },
   uploadedBy: string
 ): PekerjaanInput {
+  const normalizedDok = (input.dokumentasi ?? []).map((dok, index) => ({
+    id: dok.id || `usulan-dok-${index + 1}`,
+    fileUrl: dok.fileUrl,
+    fileName: dok.fileName,
+    mimeType: dok.mimeType,
+    fileSize: dok.fileSize,
+    urutan: dok.urutan ?? index + 1,
+    uploadedBy: dok.uploadedBy || uploadedBy,
+    createdAt: dok.createdAt || new Date().toISOString(),
+  }));
+  const firstDok = normalizedDok[0] ?? null;
+
   return {
     ...input,
     nomorSpk: input.nomorSpk?.trim() || null,
+    jaminanPelaksanaan: input.jaminanPelaksanaan?.trim() || null,
+    jaminanPelaksanaanFileName: input.jaminanPelaksanaanFileName ?? null,
+    jaminanPelaksanaanFileUrl: input.jaminanPelaksanaanFileUrl ?? null,
+    jaminanPemeliharaan: input.jaminanPemeliharaan?.trim() || null,
+    jaminanPemeliharaanFileName: input.jaminanPemeliharaanFileName ?? null,
+    jaminanPemeliharaanFileUrl: input.jaminanPemeliharaanFileUrl ?? null,
+    bpjs: input.bpjs?.trim() || null,
+    bpjsFileName: input.bpjsFileName ?? null,
+    bpjsFileUrl: input.bpjsFileUrl ?? null,
+    noSpm: input.noSpm?.trim() || null,
+    noSp2d: input.noSp2d?.trim() || null,
+    bpjsKetenagakerjaan: input.bpjsKetenagakerjaan?.trim() || null,
+    bpjsKetenagakerjaanFileName: input.bpjsKetenagakerjaanFileName ?? null,
+    bpjsKetenagakerjaanFileUrl: input.bpjsKetenagakerjaanFileUrl ?? null,
     rabFileName: input.rabFileName ?? null,
     rabFileUrl: input.rabFileUrl ?? null,
-    dokumentasiFileName: input.dokumentasiFileName ?? null,
-    dokumentasiFileUrl: input.dokumentasiFileUrl ?? null,
+    dokumentasiFileName: firstDok?.fileName ?? input.dokumentasiFileName ?? null,
+    dokumentasiFileUrl: firstDok?.fileUrl ?? input.dokumentasiFileUrl ?? null,
     keterangan: input.keterangan ?? "",
     gambar: (input.gambar ?? []).map((gambar, index) => ({
       id: gambar.id || `usulan-${index + 1}`,
@@ -89,10 +125,42 @@ function normalizeUsulan(
       uploadedBy: gambar.uploadedBy || uploadedBy,
       createdAt: gambar.createdAt || new Date().toISOString(),
     })),
+    dokumentasi: normalizedDok,
   };
 }
 
-function snapshotFromRow(row: JobRow, gambar: GambarRow[]): PekerjaanInput {
+function snapshotFromRow(
+  row: JobRow,
+  gambar: GambarRow[],
+  dokumentasi: DokumentasiRow[] = []
+): PekerjaanInput {
+  const effectiveDok =
+    dokumentasi.length > 0
+      ? dokumentasi.map((d) => ({
+          id: d.id,
+          fileUrl: d.fileUrl,
+          fileName: d.fileName,
+          mimeType: d.mimeType,
+          fileSize: d.fileSize,
+          urutan: d.urutan,
+          uploadedBy: d.uploadedBy,
+          createdAt: d.createdAt.toISOString(),
+        }))
+      : row.dokumentasiFileUrl
+        ? [
+            {
+              id: `legacy-${row.id}`,
+              fileUrl: row.dokumentasiFileUrl,
+              fileName: row.dokumentasiFileName?.trim() || "dokumentasi",
+              mimeType: "application/octet-stream",
+              fileSize: 0,
+              urutan: 1,
+              uploadedBy: row.createdBy,
+              createdAt: row.createdAt.toISOString(),
+            },
+          ]
+        : [];
+
   return {
     kategori: row.kategori,
     nomer: row.nomer,
@@ -100,6 +168,20 @@ function snapshotFromRow(row: JobRow, gambar: GambarRow[]): PekerjaanInput {
     instansiId: row.instansiId,
     perusahaanId: row.perusahaanId,
     nomorSpk: row.nomorSpk,
+    jaminanPelaksanaan: row.jaminanPelaksanaan ?? null,
+    jaminanPelaksanaanFileName: row.jaminanPelaksanaanFileName ?? null,
+    jaminanPelaksanaanFileUrl: row.jaminanPelaksanaanFileUrl ?? null,
+    jaminanPemeliharaan: row.jaminanPemeliharaan ?? null,
+    jaminanPemeliharaanFileName: row.jaminanPemeliharaanFileName ?? null,
+    jaminanPemeliharaanFileUrl: row.jaminanPemeliharaanFileUrl ?? null,
+    bpjs: row.bpjs ?? null,
+    bpjsFileName: row.bpjsFileName ?? null,
+    bpjsFileUrl: row.bpjsFileUrl ?? null,
+    noSpm: row.noSpm ?? null,
+    noSp2d: row.noSp2d ?? null,
+    bpjsKetenagakerjaan: row.bpjsKetenagakerjaan ?? null,
+    bpjsKetenagakerjaanFileName: row.bpjsKetenagakerjaanFileName ?? null,
+    bpjsKetenagakerjaanFileUrl: row.bpjsKetenagakerjaanFileUrl ?? null,
     rabNominal: Number(row.rabNominal),
     rabFileName: row.rabFileName,
     rabFileUrl: row.rabFileUrl,
@@ -122,6 +204,7 @@ function snapshotFromRow(row: JobRow, gambar: GambarRow[]): PekerjaanInput {
       uploadedBy: g.uploadedBy,
       createdAt: g.createdAt.toISOString(),
     })),
+    dokumentasi: effectiveDok,
   };
 }
 
@@ -148,6 +231,12 @@ async function loadOwnedJob(pekerjaanId: string, userId: string) {
     .where(eq(pekerjaanGambar.pekerjaanId, pekerjaanId))
     .orderBy(pekerjaanGambar.urutan);
 
+  const dokumentasi = await db
+    .select()
+    .from(pekerjaanDokumentasi)
+    .where(eq(pekerjaanDokumentasi.pekerjaanId, pekerjaanId))
+    .orderBy(pekerjaanDokumentasi.urutan);
+
   const [pending] = await db
     .select({ id: pengajuanPerubahan.id })
     .from(pengajuanPerubahan)
@@ -167,7 +256,7 @@ async function loadOwnedJob(pekerjaanId: string, userId: string) {
     };
   }
 
-  return { ok: true as const, existing, gambar };
+  return { ok: true as const, existing, gambar, dokumentasi };
 }
 
 export async function createPengajuanUbahAction(raw: {
@@ -220,7 +309,11 @@ export async function createPengajuanUbahAction(raw: {
   const instansiName = new Map(instansiRows.map((row) => [row.id, row.nama]));
   const perusahaanName = new Map(perusahaanRows.map((row) => [row.id, row.nama]));
 
-  const sebelum = snapshotFromRow(owned.existing, owned.gambar);
+  const sebelum = snapshotFromRow(
+    owned.existing,
+    owned.gambar,
+    owned.dokumentasi
+  );
   const usulan = normalizeUsulan(parsed.data.dataUsulan, user.id);
   const diff = diffPekerjaan(sebelum, usulan, {
     instansiName: (id) => instansiName.get(id) ?? id,
@@ -287,7 +380,11 @@ export async function createPengajuanHapusAction(raw: {
   const owned = await loadOwnedJob(parsed.data.pekerjaanId, user.id);
   if (!owned.ok) return owned;
 
-  const sebelum = snapshotFromRow(owned.existing, owned.gambar);
+  const sebelum = snapshotFromRow(
+    owned.existing,
+    owned.gambar,
+    owned.dokumentasi
+  );
 
   try {
     const [created] = await db
@@ -554,6 +651,25 @@ export async function approvePengajuanAction(raw: {
           );
         }
 
+        const usulanDok =
+          usulan.dokumentasi && usulan.dokumentasi.length > 0
+            ? usulan.dokumentasi
+            : usulan.dokumentasiFileUrl
+              ? [
+                  {
+                    fileUrl: usulan.dokumentasiFileUrl,
+                    fileName:
+                      usulan.dokumentasiFileName?.trim() || "dokumentasi",
+                    mimeType: "application/octet-stream",
+                    fileSize: 0,
+                    urutan: 1,
+                    uploadedBy: current.diajukanOleh,
+                    createdAt: new Date().toISOString(),
+                  },
+                ]
+              : [];
+        const firstDok = usulanDok[0] ?? null;
+
         await tx
           .update(pekerjaan)
           .set({
@@ -563,11 +679,30 @@ export async function approvePengajuanAction(raw: {
             instansiId: usulan.instansiId,
             perusahaanId: usulan.perusahaanId,
             nomorSpk: usulan.nomorSpk?.trim() || null,
+            jaminanPelaksanaan: usulan.jaminanPelaksanaan?.trim() || null,
+            jaminanPelaksanaanFileName:
+              usulan.jaminanPelaksanaanFileName ?? null,
+            jaminanPelaksanaanFileUrl: usulan.jaminanPelaksanaanFileUrl ?? null,
+            jaminanPemeliharaan: usulan.jaminanPemeliharaan?.trim() || null,
+            jaminanPemeliharaanFileName:
+              usulan.jaminanPemeliharaanFileName ?? null,
+            jaminanPemeliharaanFileUrl:
+              usulan.jaminanPemeliharaanFileUrl ?? null,
+            bpjs: usulan.bpjs?.trim() || null,
+            bpjsFileName: usulan.bpjsFileName ?? null,
+            bpjsFileUrl: usulan.bpjsFileUrl ?? null,
+            noSpm: usulan.noSpm?.trim() || null,
+            noSp2d: usulan.noSp2d?.trim() || null,
+            bpjsKetenagakerjaan: usulan.bpjsKetenagakerjaan?.trim() || null,
+            bpjsKetenagakerjaanFileName:
+              usulan.bpjsKetenagakerjaanFileName ?? null,
+            bpjsKetenagakerjaanFileUrl:
+              usulan.bpjsKetenagakerjaanFileUrl ?? null,
             rabNominal: Number(usulan.rabNominal).toFixed(2),
             rabFileName: usulan.rabFileName ?? null,
             rabFileUrl: usulan.rabFileUrl ?? null,
-            dokumentasiFileName: usulan.dokumentasiFileName ?? null,
-            dokumentasiFileUrl: usulan.dokumentasiFileUrl ?? null,
+            dokumentasiFileName: firstDok?.fileName ?? null,
+            dokumentasiFileUrl: firstDok?.fileUrl ?? null,
             nilaiKontrak: Number(usulan.nilaiKontrak).toFixed(2),
             masaMulai: usulan.masaMulai,
             masaSelesai: usulan.masaSelesai,
@@ -611,6 +746,43 @@ export async function approvePengajuanAction(raw: {
                 urutan: index + 1,
                 uploadedBy:
                   previous?.uploadedBy ?? g.uploadedBy ?? current.diajukanOleh,
+                createdAt: previous?.createdAt ?? createdAt,
+              };
+            })
+          );
+        }
+
+        const existingDok = await tx
+          .select()
+          .from(pekerjaanDokumentasi)
+          .where(eq(pekerjaanDokumentasi.pekerjaanId, job.id));
+        const existingDokByUrl = new Map(
+          existingDok.map((d) => [d.fileUrl, d])
+        );
+
+        await tx
+          .delete(pekerjaanDokumentasi)
+          .where(eq(pekerjaanDokumentasi.pekerjaanId, job.id));
+
+        if (usulanDok.length > 0) {
+          await tx.insert(pekerjaanDokumentasi).values(
+            usulanDok.map((d, index) => {
+              const previous = existingDokByUrl.get(d.fileUrl);
+              const parsedCreatedAt = d.createdAt
+                ? new Date(d.createdAt)
+                : new Date();
+              const createdAt = Number.isNaN(parsedCreatedAt.getTime())
+                ? new Date()
+                : parsedCreatedAt;
+              return {
+                pekerjaanId: job.id,
+                fileUrl: d.fileUrl,
+                fileName: d.fileName,
+                mimeType: d.mimeType,
+                fileSize: d.fileSize,
+                urutan: index + 1,
+                uploadedBy:
+                  previous?.uploadedBy ?? d.uploadedBy ?? current.diajukanOleh,
                 createdAt: previous?.createdAt ?? createdAt,
               };
             })

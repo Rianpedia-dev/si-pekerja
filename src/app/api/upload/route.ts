@@ -178,6 +178,12 @@ export async function POST(request: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (session.user.role === "observer") {
+    return NextResponse.json(
+      { error: "Forbidden: Role Observer tidak dapat mengunggah file." },
+      { status: 403 }
+    );
+  }
 
   const formData = await request.formData();
   const file = formData.get("file");

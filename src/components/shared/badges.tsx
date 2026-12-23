@@ -18,6 +18,7 @@ import type {
   UserRole,
 } from "@/types/domain";
 import {
+  Eye,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
@@ -131,6 +132,17 @@ export function RoleBadge({ role }: { role: UserRole }) {
       >
         <ShieldCheck className="size-3" />
         Admin
+      </Badge>
+    );
+  }
+  if (role === "observer") {
+    return (
+      <Badge
+        variant="outline"
+        className="gap-1 border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 font-medium"
+      >
+        <Eye className="size-3" />
+        Observer
       </Badge>
     );
   }

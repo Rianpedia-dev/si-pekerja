@@ -4,6 +4,7 @@ import { db } from "@/db";
 import {
   instansi,
   pekerjaan,
+  pekerjaanDokumentasi,
   pekerjaanGambar,
   pengaturan,
   perusahaan,
@@ -107,6 +108,12 @@ export async function fetchPublicMonitoringData(): Promise<PublicMonitoringData>
         instansiId: pekerjaan.instansiId,
         perusahaanId: pekerjaan.perusahaanId,
         nomorSpk: pekerjaan.nomorSpk,
+        jaminanPelaksanaanFileUrl: pekerjaan.jaminanPelaksanaanFileUrl,
+        jaminanPemeliharaanFileUrl: pekerjaan.jaminanPemeliharaanFileUrl,
+        bpjsFileUrl: pekerjaan.bpjsFileUrl,
+        noSpm: pekerjaan.noSpm,
+        noSp2d: pekerjaan.noSp2d,
+        bpjsKetenagakerjaanFileUrl: pekerjaan.bpjsKetenagakerjaanFileUrl,
         rabNominal: pekerjaan.rabNominal,
         rabFileUrl: pekerjaan.rabFileUrl,
         dokumentasiFileUrl: pekerjaan.dokumentasiFileUrl,
@@ -123,21 +130,34 @@ export async function fetchPublicMonitoringData(): Promise<PublicMonitoringData>
       .orderBy(desc(pekerjaan.updatedAt)),
   ]);
 
-  const gambarRows = await db
-    .select({
-      pekerjaanId: pekerjaanGambar.pekerjaanId,
-      fileUrl: pekerjaanGambar.fileUrl,
-      urutan: pekerjaanGambar.urutan,
-      createdAt: pekerjaanGambar.createdAt,
-    })
-    .from(pekerjaanGambar)
-    .innerJoin(pekerjaan, eq(pekerjaanGambar.pekerjaanId, pekerjaan.id))
-    .where(isNull(pekerjaan.deletedAt))
-    .orderBy(
-      asc(pekerjaanGambar.pekerjaanId),
-      asc(pekerjaanGambar.urutan),
-      asc(pekerjaanGambar.createdAt)
-    );
+  const [gambarRows, dokumentasiRows] = await Promise.all([
+    db
+      .select({
+        pekerjaanId: pekerjaanGambar.pekerjaanId,
+        fileUrl: pekerjaanGambar.fileUrl,
+        urutan: pekerjaanGambar.urutan,
+        createdAt: pekerjaanGambar.createdAt,
+      })
+      .from(pekerjaanGambar)
+      .innerJoin(pekerjaan, eq(pekerjaanGambar.pekerjaanId, pekerjaan.id))
+      .where(isNull(pekerjaan.deletedAt))
+      .orderBy(
+        asc(pekerjaanGambar.pekerjaanId),
+        asc(pekerjaanGambar.urutan),
+        asc(pekerjaanGambar.createdAt)
+      ),
+    db
+      .select({
+        pekerjaanId: pekerjaanDokumentasi.pekerjaanId,
+      })
+      .from(pekerjaanDokumentasi)
+      .innerJoin(pekerjaan, eq(pekerjaanDokumentasi.pekerjaanId, pekerjaan.id))
+      .where(isNull(pekerjaan.deletedAt)),
+  ]);
+
+  const hasDokumentasiByPkj = new Set(
+    dokumentasiRows.map((d) => d.pekerjaanId)
+  );
 
   const thumbnailByPekerjaan = new Map<string, string>();
   for (const gambar of gambarRows) {
@@ -156,6 +176,12 @@ export async function fetchPublicMonitoringData(): Promise<PublicMonitoringData>
     instansiId: p.instansiId,
     perusahaanId: p.perusahaanId,
     nomorSpk: p.nomorSpk ?? null,
+    hasJaminanPelaksanaan: Boolean(p.jaminanPelaksanaanFileUrl),
+    hasJaminanPemeliharaan: Boolean(p.jaminanPemeliharaanFileUrl),
+    hasBpjs: Boolean(p.bpjsFileUrl),
+    noSpm: p.noSpm ?? null,
+    noSp2d: p.noSp2d ?? null,
+    hasBpjsKetenagakerjaan: Boolean(p.bpjsKetenagakerjaanFileUrl),
     rabNominal: toFiniteNumber(p.rabNominal),
     nilaiKontrak: toFiniteNumber(p.nilaiKontrak),
     masaMulai: p.masaMulai,
@@ -163,7 +189,8 @@ export async function fetchPublicMonitoringData(): Promise<PublicMonitoringData>
     bobotProgres: toFiniteNumber(p.bobotProgres),
     status: p.status,
     hasRab: Boolean(p.rabFileUrl),
-    hasDokumentasi: Boolean(p.dokumentasiFileUrl),
+    hasDokumentasi:
+      Boolean(p.dokumentasiFileUrl) || hasDokumentasiByPkj.has(p.id),
     thumbnailUrl: thumbnailByPekerjaan.get(p.id) ?? null,
     createdAt: toIsoString(p.createdAt),
     updatedAt: toIsoString(p.updatedAt),

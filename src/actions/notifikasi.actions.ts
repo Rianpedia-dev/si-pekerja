@@ -9,6 +9,9 @@ import { syncDeadlineNotifications } from "@/lib/db-queries";
 
 export async function markNotificationReadAction(id: string) {
   const { user } = await requireServerSession();
+  if (user.role === "observer") {
+    return { ok: false as const, error: "Akses ditolak." };
+  }
 
   const [notif] = await db
     .select({
@@ -40,6 +43,9 @@ export async function markNotificationReadAction(id: string) {
 
 export async function markAllNotificationsReadAction() {
   const { user } = await requireServerSession();
+  if (user.role === "observer") {
+    return { ok: false as const, error: "Akses ditolak." };
+  }
 
   if (user.role === "admin") {
     await db
@@ -76,7 +82,10 @@ export async function markAllNotificationsReadAction() {
 }
 
 export async function runDeadlineCheckAction() {
-  await requireServerSession();
+  const { user } = await requireServerSession();
+  if (user.role === "observer") {
+    return { ok: false as const, error: "Akses ditolak." };
+  }
   const added = await syncDeadlineNotifications();
   revalidatePath("/notifikasi");
   revalidatePath("/dashboard");

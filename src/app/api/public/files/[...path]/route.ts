@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { pekerjaan, pekerjaanGambar } from "@/db/schema";
+import { getServerSession } from "@/lib/auth-server";
 import {
   getPublicImageMimeType,
   hasUnsafePathSegment,
@@ -13,6 +14,11 @@ export async function GET(
   _request: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { path: segments } = await context.params;
 
   if (
@@ -62,7 +68,7 @@ export async function GET(
       headers: {
         "Content-Type": file.contentType || mimeType,
         "Content-Length": String(file.data.byteLength),
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": "private, max-age=3600",
       },
     });
   } catch (err) {

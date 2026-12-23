@@ -7,9 +7,9 @@ import { APP_NAME } from "@/lib/brand";
 import { fetchPublicMonitoringData } from "@/lib/public-queries";
 
 export const metadata: Metadata = {
-  title: `Data Pekerjaan — Monitoring Publik | ${APP_NAME}`,
+  title: `Data Pekerjaan — Monitoring Observer | ${APP_NAME}`,
   description:
-    "Daftar pekerjaan aktif pada monitoring publik beserta progres, nilai kontrak, dan masa pelaksanaannya.",
+    "Daftar pekerjaan aktif pada monitoring observer beserta progres, nilai kontrak, dan masa pelaksanaannya.",
 };
 
 async function PublicPekerjaanContent() {
