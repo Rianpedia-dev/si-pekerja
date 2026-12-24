@@ -5,6 +5,7 @@ import { and, eq, isNull, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   pekerjaan,
+  pekerjaanDokumenKelengkapan,
   pekerjaanDokumentasi,
   pekerjaanGambar,
   pekerjaanRiwayat,
@@ -153,9 +154,6 @@ export async function createPekerjaanAction(rawInput: PekerjaanInput) {
       jaminanPemeliharaan: input.jaminanPemeliharaan?.trim() || null,
       jaminanPemeliharaanFileName: input.jaminanPemeliharaanFileName ?? null,
       jaminanPemeliharaanFileUrl: input.jaminanPemeliharaanFileUrl ?? null,
-      bpjs: input.bpjs?.trim() || null,
-      bpjsFileName: input.bpjsFileName ?? null,
-      bpjsFileUrl: input.bpjsFileUrl ?? null,
       noSpm: input.noSpm?.trim() || null,
       noSp2d: input.noSp2d?.trim() || null,
       bpjsKetenagakerjaan: input.bpjsKetenagakerjaan?.trim() || null,
@@ -200,6 +198,21 @@ export async function createPekerjaanAction(rawInput: PekerjaanInput) {
         fileName: d.fileName,
         mimeType: d.mimeType,
         fileSize: d.fileSize,
+        urutan: i + 1,
+        uploadedBy: user.id,
+      }))
+    );
+  }
+
+  if (input.dokumenKelengkapan.length > 0) {
+    await db.insert(pekerjaanDokumenKelengkapan).values(
+      input.dokumenKelengkapan.map((k, i) => ({
+        pekerjaanId: created.id,
+        jenis: k.jenis,
+        fileUrl: k.fileUrl,
+        fileName: k.fileName,
+        mimeType: k.mimeType,
+        fileSize: k.fileSize,
         urutan: i + 1,
         uploadedBy: user.id,
       }))
@@ -295,9 +308,6 @@ export async function updatePekerjaanAction(
       jaminanPemeliharaan: input.jaminanPemeliharaan?.trim() || null,
       jaminanPemeliharaanFileName: input.jaminanPemeliharaanFileName ?? null,
       jaminanPemeliharaanFileUrl: input.jaminanPemeliharaanFileUrl ?? null,
-      bpjs: input.bpjs?.trim() || null,
-      bpjsFileName: input.bpjsFileName ?? null,
-      bpjsFileUrl: input.bpjsFileUrl ?? null,
       noSpm: input.noSpm?.trim() || null,
       noSp2d: input.noSp2d?.trim() || null,
       bpjsKetenagakerjaan: input.bpjsKetenagakerjaan?.trim() || null,
@@ -348,6 +358,25 @@ export async function updatePekerjaanAction(
         fileName: d.fileName,
         mimeType: d.mimeType,
         fileSize: d.fileSize,
+        urutan: i + 1,
+        uploadedBy: user.id,
+      }))
+    );
+  }
+
+  // Sinkronkan dokumen kelengkapan (Laporan, Shop Drawing, As Built Drawing, CCO)
+  await db
+    .delete(pekerjaanDokumenKelengkapan)
+    .where(eq(pekerjaanDokumenKelengkapan.pekerjaanId, id));
+  if (input.dokumenKelengkapan.length > 0) {
+    await db.insert(pekerjaanDokumenKelengkapan).values(
+      input.dokumenKelengkapan.map((k, i) => ({
+        pekerjaanId: id,
+        jenis: k.jenis,
+        fileUrl: k.fileUrl,
+        fileName: k.fileName,
+        mimeType: k.mimeType,
+        fileSize: k.fileSize,
         urutan: i + 1,
         uploadedBy: user.id,
       }))

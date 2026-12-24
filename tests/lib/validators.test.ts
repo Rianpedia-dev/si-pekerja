@@ -21,12 +21,19 @@ describe("Zod validators", () => {
       jaminanPelaksanaanFileUrl: "/api/files/dokumentasi/jp.pdf",
       jaminanPemeliharaanFileName: "jpem.pdf",
       jaminanPemeliharaanFileUrl: "/api/files/dokumentasi/jpem.pdf",
-      bpjsFileName: "bpjs.pdf",
-      bpjsFileUrl: "/api/files/dokumentasi/bpjs.pdf",
       noSpm: "SPM/001/2026",
       noSp2d: "SP2D/001/2026",
       bpjsKetenagakerjaanFileName: "bpjstk.pdf",
       bpjsKetenagakerjaanFileUrl: "/api/files/dokumentasi/bpjstk.pdf",
+      dokumenKelengkapan: [
+        {
+          jenis: "LAPORAN",
+          fileUrl: "/api/files/kelengkapan/laporan.pdf",
+          fileName: "laporan.pdf",
+          mimeType: "application/pdf",
+          fileSize: 2048,
+        },
+      ],
       rabNominal: 500_000_000,
       rabFileName: "rab.pdf",
       rabFileUrl: "/api/files/rab/rab.pdf",
@@ -53,10 +60,10 @@ describe("Zod validators", () => {
       expect(res.data.kategori).toBe("REHAB_RENOVASI");
       expect(res.data.jaminanPelaksanaanFileName).toBe("jp.pdf");
       expect(res.data.jaminanPemeliharaanFileName).toBe("jpem.pdf");
-      expect(res.data.bpjsFileName).toBe("bpjs.pdf");
       expect(res.data.noSpm).toBe("SPM/001/2026");
       expect(res.data.noSp2d).toBe("SP2D/001/2026");
       expect(res.data.bpjsKetenagakerjaanFileName).toBe("bpjstk.pdf");
+      expect(res.data.dokumenKelengkapan).toHaveLength(1);
     }
 
     const badKategori = pekerjaanInputSchema.safeParse({

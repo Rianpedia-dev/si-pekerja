@@ -10,6 +10,8 @@ const {
   mockBanUser,
   mockUnbanUser,
   mockSetUserPassword,
+  mockRevokeUserSessions,
+  mockRemoveUser,
   mockSyncDeadlineNotifications,
   mockGetPengaturanSistem,
   mockSelectQueue,
@@ -27,6 +29,8 @@ const {
   mockBanUser: vi.fn(),
   mockUnbanUser: vi.fn(),
   mockSetUserPassword: vi.fn(),
+  mockRevokeUserSessions: vi.fn(),
+  mockRemoveUser: vi.fn(),
   mockSyncDeadlineNotifications: vi.fn(async () => 1),
   mockGetPengaturanSistem: vi.fn(async () => ({
     thresholdPeringatan: 7,
@@ -71,6 +75,8 @@ vi.mock("@/lib/auth", () => ({
       banUser: mockBanUser,
       unbanUser: mockUnbanUser,
       setUserPassword: mockSetUserPassword,
+      revokeUserSessions: mockRevokeUserSessions,
+      removeUser: mockRemoveUser,
     },
   },
 }));
@@ -149,6 +155,7 @@ import {
 import { updatePengaturanAction } from "@/actions/pengaturan.actions";
 import {
   createUserAccountAction,
+  deleteUserAccountAction,
   resetUserPasswordAction,
   toggleBanUserAccountAction,
   updateUserAccountAction,
@@ -415,7 +422,7 @@ describe("Server Actions", () => {
     it("marks all notifications read and triggers deadline check", async () => {
       const allRes = await markAllNotificationsReadAction();
       expect(allRes.ok).toBe(true);
-      expect(mockUpdateCalls).toHaveLength(1);
+      expect(mockUpdateCalls).toHaveLength(2);
 
       const checkRes = await runDeadlineCheckAction();
       expect(checkRes).toEqual({ ok: true, added: 1 });
@@ -459,41 +466,72 @@ describe("Server Actions", () => {
   });
 
   describe("users.actions", () => {
-    it("validates password length, duplicate emails, and creates user via Better Auth", async () => {
+    it("validates username format, password length, duplicate username, and creates user via Better Auth", async () => {
+      const badUsername = await createUserAccountAction({
+        name: "Siti",
+        username: "a b",
+        password: "Password123!",
+        role: "operator",
+      });
+      expect(badUsername.ok).toBe(false);
+
       const shortPass = await createUserAccountAction({
         name: "Siti",
-        email: "siti@sipekerja.go.id",
+        username: "siti",
         password: "123",
         role: "operator",
       });
       expect(shortPass.ok).toBe(false);
 
       mockSelectQueue.push([{ id: "existing" }]);
-      const dupEmail = await createUserAccountAction({
+      const dupUsername = await createUserAccountAction({
         name: "Siti",
-        email: "siti@sipekerja.go.id",
+        username: "siti",
         password: "Password123!",
         role: "operator",
       });
-      expect(dupEmail.ok).toBe(false);
+      expect(dupUsername.ok).toBe(false);
 
-      mockSelectQueue.push([]);
+      mockSelectQueue.push([], []);
       mockCreateUser.mockResolvedValue({
-        user: { id: "usr-new", name: "Siti", email: "siti@sipekerja.go.id" },
+        user: {
+          id: "usr-new",
+          name: "Siti",
+          username: "siti",
+          email: "siti@arsipku.local",
+        },
       });
       const created = await createUserAccountAction({
         name: "Siti",
-        email: "siti@sipekerja.go.id",
+        username: "siti",
         password: "Password123!",
         role: "operator",
       });
       expect(created.ok).toBe(true);
       expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockCreateUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            email: "siti@arsipku.local",
+            data: { username: "siti", displayUsername: "siti" },
+          }),
+        })
+      );
     });
 
-    it("prevents admin from banning self, toggles ban, updates user, and resets password", async () => {
+    it("prevents admin from banning/demoting/deleting self, handles actions, revokes sessions, and deletes unreferenced accounts", async () => {
       const selfBan = await toggleBanUserAccountAction("usr-admin-1");
       expect(selfBan.ok).toBe(false);
+
+      const selfDemote = await updateUserAccountAction("usr-admin-1", {
+        name: "Budi",
+        username: "admin",
+        role: "operator",
+      });
+      expect(selfDemote.ok).toBe(false);
+
+      const selfDelete = await deleteUserAccountAction("usr-admin-1");
+      expect(selfDelete.ok).toBe(false);
 
       mockSelectQueue.push([{ banned: false }]);
       const banRes = await toggleBanUserAccountAction("usr-op-1");
@@ -505,15 +543,60 @@ describe("Server Actions", () => {
       expect(unbanRes).toEqual({ ok: true, banned: false });
       expect(mockUnbanUser).toHaveBeenCalled();
 
+      mockSelectQueue.push([{ banned: false }]);
+      mockBanUser.mockRejectedValueOnce(new Error("FORBIDDEN"));
+      const banErr = await toggleBanUserAccountAction("usr-op-1");
+      expect(banErr.ok).toBe(false);
+
+      // Update role user lain -> mencabut sesi lama
+      mockSelectQueue.push([{ id: "usr-op-1", role: "operator", username: "operator" }], []);
       const updateRes = await updateUserAccountAction("usr-op-1", {
         name: "Rina Updated",
+        username: "rina.updated",
         role: "admin",
       });
       expect(updateRes.ok).toBe(true);
+      expect(mockRevokeUserSessions).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { userId: "usr-op-1" } })
+      );
 
+      // Reset password -> cek user ada + cabut sesi lama
+      mockSelectQueue.push([{ id: "usr-op-1" }]);
       const resetRes = await resetUserPasswordAction("usr-op-1", "NewPass123!");
       expect(resetRes.ok).toBe(true);
       expect(mockSetUserPassword).toHaveBeenCalled();
+
+      // Hapus user dengan relasi data -> ditolak
+      mockSelectQueue.push(
+        [{ id: "usr-op-1" }],
+        [{ id: "pkj-1" }],
+        [],
+        [],
+        [],
+        [],
+        [],
+        []
+      );
+      const delBlocked = await deleteUserAccountAction("usr-op-1");
+      expect(delBlocked.ok).toBe(false);
+      expect(mockRemoveUser).not.toHaveBeenCalled();
+
+      // Hapus user bersih tanpa relasi data -> berhasil via Better Auth removeUser
+      mockSelectQueue.push(
+        [{ id: "usr-test" }],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        []
+      );
+      const delOk = await deleteUserAccountAction("usr-test");
+      expect(delOk.ok).toBe(true);
+      expect(mockRemoveUser).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { userId: "usr-test" } })
+      );
     });
   });
 

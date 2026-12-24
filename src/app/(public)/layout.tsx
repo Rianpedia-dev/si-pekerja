@@ -20,6 +20,7 @@ async function AuthenticatedObserverShell({
     <PublicShell
       user={{
         name: session.user.name,
+        username: session.user.username,
         email: session.user.email,
         role: session.user.role,
       }}

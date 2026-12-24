@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { notifikasiMasa, pekerjaan } from "@/db/schema";
+import { notifikasiMasa, notifikasiPengajuan, pekerjaan } from "@/db/schema";
 import { requireServerSession } from "@/lib/auth-server";
 import { syncDeadlineNotifications } from "@/lib/db-queries";
 
@@ -37,6 +37,40 @@ export async function markNotificationReadAction(id: string) {
     .where(eq(notifikasiMasa.id, id));
 
   revalidatePath("/notifikasi");
+  revalidatePath("/dashboard");
+  return { ok: true as const };
+}
+
+export async function markPengajuanNotificationReadAction(id: string) {
+  const { user } = await requireServerSession();
+  if (user.role === "observer") {
+    return { ok: false as const, error: "Akses ditolak." };
+  }
+
+  const [notif] = await db
+    .select({
+      id: notifikasiPengajuan.id,
+      penerimaUserId: notifikasiPengajuan.penerimaUserId,
+    })
+    .from(notifikasiPengajuan)
+    .where(eq(notifikasiPengajuan.id, id))
+    .limit(1);
+
+  if (!notif) {
+    return { ok: false as const, error: "Notifikasi tidak ditemukan." };
+  }
+
+  if (notif.penerimaUserId !== user.id && user.role !== "admin") {
+    return { ok: false as const, error: "Akses ditolak." };
+  }
+
+  await db
+    .update(notifikasiPengajuan)
+    .set({ isRead: true, readAt: new Date() })
+    .where(eq(notifikasiPengajuan.id, id));
+
+  revalidatePath("/notifikasi");
+  revalidatePath("/pengajuan");
   revalidatePath("/dashboard");
   return { ok: true as const };
 }
@@ -75,6 +109,16 @@ export async function markAllNotificationsReadAction() {
         );
     }
   }
+
+  await db
+    .update(notifikasiPengajuan)
+    .set({ isRead: true, readAt: new Date() })
+    .where(
+      and(
+        eq(notifikasiPengajuan.penerimaUserId, user.id),
+        eq(notifikasiPengajuan.isRead, false)
+      )
+    );
 
   revalidatePath("/notifikasi");
   revalidatePath("/dashboard");

@@ -5,7 +5,9 @@ import { user as authUser } from "./auth-schema";
 import {
   instansi,
   notifikasiMasa,
+  notifikasiPengajuan,
   pekerjaan,
+  pekerjaanDokumenKelengkapan,
   pekerjaanDokumentasi,
   pekerjaanGambar,
   pekerjaanRiwayat,
@@ -20,6 +22,7 @@ import type { PekerjaanInput, UserRole } from "@/types/domain";
 
 async function ensureUser(params: {
   name: string;
+  username: string;
   email: string;
   password: string;
   role: UserRole;
@@ -32,6 +35,15 @@ async function ensureUser(params: {
     .limit(1);
 
   if (existing[0]) {
+    if (!existing[0].username) {
+      await db
+        .update(authUser)
+        .set({
+          username: params.username,
+          displayUsername: params.username,
+        })
+        .where(eq(authUser.id, existing[0].id));
+    }
     return existing[0].id;
   }
 
@@ -41,6 +53,10 @@ async function ensureUser(params: {
       email: params.email,
       password: params.password,
       role: params.role,
+      data: {
+        username: params.username,
+        displayUsername: params.username,
+      },
     },
   });
 
@@ -79,24 +95,28 @@ async function main() {
   if (existingUsers.length === 0) {
     adminId = await ensureUser({
       name: "Budi Santoso",
+      username: "admin",
       email: "admin@sipekerja.go.id",
       password: "Password123!",
       role: "admin",
     });
     op1Id = await ensureUser({
       name: "Rina Lestari",
+      username: "operator",
       email: "operator@sipekerja.go.id",
       password: "Password123!",
       role: "operator",
     });
     op2Id = await ensureUser({
       name: "Ahmad Fauzi",
+      username: "ahmad.fauzi",
       email: "ahmad.fauzi@sipekerja.go.id",
       password: "Password123!",
       role: "operator",
     });
     await ensureUser({
       name: "Dedi Kurniawan",
+      username: "dedi.k",
       email: "dedi.k@sipekerja.go.id",
       password: "Password123!",
       role: "operator",
@@ -104,6 +124,7 @@ async function main() {
     });
     await ensureUser({
       name: "Observer Monitoring",
+      username: "observer",
       email: "observer@sipekerja.go.id",
       password: "Password123!",
       role: "observer",
@@ -212,9 +233,6 @@ async function main() {
           jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
           jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
           jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
-          bpjs: p.bpjs ?? null,
-          bpjsFileName: p.bpjsFileName ?? null,
-          bpjsFileUrl: p.bpjsFileUrl ?? null,
           noSpm: p.noSpm ?? null,
           noSp2d: p.noSp2d ?? null,
           bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
@@ -282,6 +300,23 @@ async function main() {
           urutan: 1,
           uploadedBy: creatorId,
         });
+      }
+
+      // Insert dokumen kelengkapan bila tersedia pada mock data
+      if (p.dokumenKelengkapan && p.dokumenKelengkapan.length > 0) {
+        await db.insert(pekerjaanDokumenKelengkapan).values(
+          p.dokumenKelengkapan.map((k, idx) => ({
+            pekerjaanId: inserted.id,
+            jenis: k.jenis,
+            fileUrl: k.fileUrl,
+            fileName: k.fileName,
+            mimeType: k.mimeType,
+            fileSize: k.fileSize,
+            urutan: k.urutan ?? idx + 1,
+            uploadedBy: userIdMap[k.uploadedBy] ?? creatorId,
+            createdAt: new Date(k.createdAt),
+          }))
+        );
       }
 
       // Buat notifikasi masa jika relevan; tandai 2 notifikasi sebagai sudah dibaca
@@ -357,7 +392,7 @@ async function main() {
   );
   const pendingPkjIds = new Set(
     existingPengajuanRows
-      .filter((r) => r.status === "MENUNGGU")
+      .filter((r) => r.status === "MENUNGGU" || r.status === "PERLU_REVISI")
       .map((r) => r.pekerjaanId)
   );
 
@@ -416,29 +451,66 @@ async function main() {
 
     const pengajuId = userIdMap[item.diajukanOleh] ?? op1Id;
 
-    await db.insert(pengajuanPerubahan).values({
-      pekerjaanId: targetPkjId,
-      tipe: item.tipe,
-      status: item.status,
-      diajukanOleh: pengajuId,
-      alasanPengajuan: item.alasanPengajuan,
-      dataSebelum: remapSnapshot(item.dataSebelum, pengajuId),
-      dataUsulan: item.dataUsulan
-        ? remapSnapshot(item.dataUsulan, pengajuId)
-        : null,
-      daftarPerubahan: item.daftarPerubahan,
-      baseUpdatedAt,
-      ditinjauOleh: item.ditinjauOleh
-        ? userIdMap[item.ditinjauOleh] ?? adminId
-        : null,
-      catatanAdmin: item.catatanAdmin,
-      ditinjauAt: item.ditinjauAt ? new Date(item.ditinjauAt) : null,
-      createdAt: new Date(item.createdAt),
-      updatedAt: new Date(item.updatedAt),
-    });
+    const [createdPengajuan] = await db
+      .insert(pengajuanPerubahan)
+      .values({
+        pekerjaanId: targetPkjId,
+        tipe: item.tipe,
+        status: item.status,
+        diajukanOleh: pengajuId,
+        alasanPengajuan: item.alasanPengajuan,
+        dataSebelum: remapSnapshot(item.dataSebelum, pengajuId),
+        dataUsulan: item.dataUsulan
+          ? remapSnapshot(item.dataUsulan, pengajuId)
+          : null,
+        daftarPerubahan: item.daftarPerubahan,
+        baseUpdatedAt,
+        ditinjauOleh: item.ditinjauOleh
+          ? userIdMap[item.ditinjauOleh] ?? adminId
+          : null,
+        catatanAdmin: item.catatanAdmin,
+        catatanRevisiField: item.catatanRevisiField ?? {},
+        dieditOlehAdmin: Boolean(item.dieditOlehAdmin),
+        adminEditedAt: item.adminEditedAt ? new Date(item.adminEditedAt) : null,
+        adminEditedBy: item.adminEditedBy
+          ? userIdMap[item.adminEditedBy] ?? adminId
+          : null,
+        ditinjauAt: item.ditinjauAt ? new Date(item.ditinjauAt) : null,
+        createdAt: new Date(item.createdAt),
+        updatedAt: new Date(item.updatedAt),
+      })
+      .returning({ id: pengajuanPerubahan.id });
+
+    // Buat notifikasi awal untuk admin / pengaju
+    if (item.status === "MENUNGGU") {
+      await db.insert(notifikasiPengajuan).values({
+        pengajuanId: createdPengajuan.id,
+        pekerjaanId: targetPkjId,
+        penerimaUserId: adminId,
+        event: "DIAJUKAN",
+        judul: "Pengajuan Perubahan Baru",
+        pesan: `Pengajuan baru pada "${item.dataSebelum.namaPekerjaan}" (${item.dataSebelum.nomer}).`,
+        isRead: false,
+      });
+    } else if (item.status === "PERLU_REVISI" || item.status === "DITOLAK") {
+      await db.insert(notifikasiPengajuan).values({
+        pengajuanId: createdPengajuan.id,
+        pekerjaanId: targetPkjId,
+        penerimaUserId: pengajuId,
+        event: item.status === "PERLU_REVISI" ? "PERLU_REVISI" : "DITOLAK",
+        judul:
+          item.status === "PERLU_REVISI"
+            ? "Pengajuan Perlu Revisi"
+            : "Pengajuan Ditolak",
+        pesan: item.catatanAdmin || `Tindak lanjut pada ${item.dataSebelum.nomer}.`,
+        isRead: false,
+      });
+    }
 
     existingReasonKeys.add(reasonKey);
-    if (item.status === "MENUNGGU") pendingPkjIds.add(targetPkjId);
+    if (item.status === "MENUNGGU" || item.status === "PERLU_REVISI") {
+      pendingPkjIds.add(targetPkjId);
+    }
     seededPengajuan += 1;
   }
   console.log(

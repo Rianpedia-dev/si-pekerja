@@ -9,6 +9,7 @@ import {
   Bell,
   CheckCheck,
   Clock,
+  FileText,
   LogOut,
   Moon,
   Sun,
@@ -45,7 +46,7 @@ function getPageTitle(pathname: string): string {
   if (pathname.startsWith("/pekerjaan/")) return "Detail Pekerjaan";
   if (pathname === "/pengajuan") return "Pengajuan";
   if (pathname.startsWith("/pengajuan/")) return "Detail Pengajuan";
-  if (pathname === "/notifikasi") return "Notifikasi Masa";
+  if (pathname === "/notifikasi") return "Notifikasi";
   if (pathname === "/admin/users") return "Pengguna";
   if (pathname === "/admin/pengaturan") return "Pengaturan";
   return APP_NAME;
@@ -59,6 +60,7 @@ export function Topbar() {
     currentUser,
     unreadNotifCount,
     markNotificationRead,
+    markPengajuanNotificationRead,
     markAllNotificationsRead,
     logout,
   } = useAppStore();
@@ -70,10 +72,32 @@ export function Topbar() {
   );
   const [notifOpen, setNotifOpen] = React.useState(false);
 
-  const visibleNotifs = React.useMemo(
-    () => db.notifikasi.slice(0, 5),
-    [db.notifikasi]
-  );
+  const visibleNotifs = React.useMemo(() => {
+    const masa = db.notifikasi.map((n) => ({
+      kind: "masa" as const,
+      id: `m-${n.id}`,
+      rawId: n.id,
+      href: `/pekerjaan/${n.pekerjaanId}`,
+      title: n.pesan,
+      isRead: n.isRead,
+      isOverdue: n.level === "OVERDUE",
+      createdAt: n.createdAt,
+    }));
+    const pengajuan = (db.notifikasiPengajuan ?? []).map((n) => ({
+      kind: "pengajuan" as const,
+      id: `p-${n.id}`,
+      rawId: n.id,
+      href: `/pengajuan/${n.pengajuanId}`,
+      title: n.judul,
+      subtitle: n.pesan,
+      isRead: n.isRead,
+      isOverdue: false,
+      createdAt: n.createdAt,
+    }));
+    return [...masa, ...pengajuan]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 6);
+  }, [db.notifikasi, db.notifikasiPengajuan]);
 
   return (
     <header className="glass-chrome no-print sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 shadow-[var(--elevation-bar)] sm:px-4 md:h-13">
@@ -142,35 +166,45 @@ export function Topbar() {
             <div className="max-h-72 overflow-y-auto divide-y divide-border">
               {visibleNotifs.length === 0 ? (
                 <p className="py-6 text-center text-xs text-muted-foreground">
-                  Tidak ada peringatan masa.
+                  Tidak ada notifikasi baru.
                 </p>
               ) : (
-                visibleNotifs.map((n) => {
-                  const isOverdue = n.level === "OVERDUE";
-                  return (
-                    <Link
-                      key={n.id}
-                      href={`/pekerjaan/${n.pekerjaanId}`}
-                      onClick={() => {
-                        setNotifOpen(false);
-                        void markNotificationRead(n.id);
-                      }}
-                      className={cn(
-                        "flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-muted",
-                        !n.isRead && "bg-accent/35"
-                      )}
-                    >
-                      {isOverdue ? (
-                        <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-                      ) : (
-                        <Clock className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
-                      )}
-                      <p className="line-clamp-2 text-xs leading-snug text-foreground">
-                        {n.pesan}
+                visibleNotifs.map((n) => (
+                  <Link
+                    key={n.id}
+                    href={n.href}
+                    onClick={() => {
+                      setNotifOpen(false);
+                      if (n.kind === "pengajuan") {
+                        void markPengajuanNotificationRead(n.rawId);
+                      } else {
+                        void markNotificationRead(n.rawId);
+                      }
+                    }}
+                    className={cn(
+                      "flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-muted",
+                      !n.isRead && "bg-accent/35"
+                    )}
+                  >
+                    {n.kind === "pengajuan" ? (
+                      <FileText className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                    ) : n.isOverdue ? (
+                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                    ) : (
+                      <Clock className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 text-xs font-medium leading-snug text-foreground">
+                        {n.title}
                       </p>
-                    </Link>
-                  );
-                })
+                      {"subtitle" in n && n.subtitle ? (
+                        <p className="line-clamp-1 text-[11px] text-muted-foreground">
+                          {n.subtitle}
+                        </p>
+                      ) : null}
+                    </div>
+                  </Link>
+                ))
               )}
             </div>
             <div className="border-t border-border p-1.5">
@@ -228,7 +262,7 @@ export function Topbar() {
                   {currentUser.name}
                 </span>
                 <span className="text-[11px] font-normal text-muted-foreground">
-                  {currentUser.email} •{" "}
+                  @{currentUser.username || currentUser.email} •{" "}
                   <span className="capitalize">{currentUser.role}</span>
                 </span>
               </DropdownMenuLabel>

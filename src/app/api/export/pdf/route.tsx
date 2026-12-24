@@ -180,13 +180,13 @@ const styles = StyleSheet.create({
   cMasa: { width: "7.2%", textAlign: "center" },
   cBobot: { width: "3.8%", textAlign: "right" },
   cStatus: { width: "4.6%", textAlign: "center" },
+  cBpjsTk: { width: "3.3%", textAlign: "center" },
   cJaminan: { width: "3.6%", textAlign: "center" },
-  cJaminanPem: { width: "3.6%", textAlign: "center" },
-  cBpjs: { width: "3.0%", textAlign: "center" },
   cDok: { width: "2.8%", textAlign: "center" },
   cSpm: { width: "3.5%", textAlign: "center" },
+  cJaminanPem: { width: "3.6%", textAlign: "center" },
   cSp2d: { width: "3.6%", textAlign: "center" },
-  cBpjsTk: { width: "3.3%", textAlign: "center", borderRightWidth: 0 },
+  cKel: { width: "3.0%", textAlign: "center", borderRightWidth: 0 },
   totalRow: {
     flexDirection: "row",
     backgroundColor: "#e2e8f0",
@@ -333,13 +333,13 @@ export async function GET(request: NextRequest) {
             <Text style={[styles.cell, styles.cMasa]}>Masa</Text>
             <Text style={[styles.cell, styles.cBobot]}>Bobot</Text>
             <Text style={[styles.cell, styles.cStatus]}>Status</Text>
-            <Text style={[styles.cell, styles.cJaminan]}>Jaminan{"\n"}Pel.</Text>
-            <Text style={[styles.cell, styles.cJaminanPem]}>Jaminan{"\n"}Pem.</Text>
-            <Text style={[styles.cell, styles.cBpjs]}>BPJS</Text>
-            <Text style={[styles.cell, styles.cDok]}>Dok.</Text>
-            <Text style={[styles.cell, styles.cSpm]}>No.{"\n"}SPM</Text>
-            <Text style={[styles.cell, styles.cSp2d]}>No.{"\n"}SP2D</Text>
             <Text style={[styles.cell, styles.cBpjsTk]}>BPJS{"\n"}TK</Text>
+            <Text style={[styles.cell, styles.cJaminan]}>Jaminan{"\n"}Pel.</Text>
+            <Text style={[styles.cell, styles.cDok]}>Foto</Text>
+            <Text style={[styles.cell, styles.cSpm]}>No.{"\n"}SPM</Text>
+            <Text style={[styles.cell, styles.cJaminanPem]}>Jaminan{"\n"}Pem.</Text>
+            <Text style={[styles.cell, styles.cSp2d]}>No.{"\n"}SP2D</Text>
+            <Text style={[styles.cell, styles.cKel]}>Kel.</Text>
           </View>
 
           {rows.map((p, idx) => {
@@ -348,6 +348,11 @@ export async function GET(request: NextRequest) {
             const hasDok = p.dokumentasiCount > 0 || Boolean(p.dokumentasiFileUrl);
             const hasSpm = Boolean(p.noSpm?.trim());
             const hasSp2d = Boolean(p.noSp2d?.trim());
+            const hasAllKel =
+              p.hasLaporan &&
+              p.hasShopDrawing &&
+              p.hasAsBuiltDrawing &&
+              p.hasCco;
             return (
               <View
                 key={p.id}
@@ -410,14 +415,11 @@ export async function GET(request: NextRequest) {
                 <Text style={[styles.cell, styles.cStatus]}>
                   {STATUS_META[p.status].label}
                 </Text>
+                <View style={[styles.cell, styles.cBpjsTk, styles.iconCell]}>
+                  <PdfStatusIcon ok={Boolean(p.bpjsKetenagakerjaanFileUrl)} />
+                </View>
                 <View style={[styles.cell, styles.cJaminan, styles.iconCell]}>
                   <PdfStatusIcon ok={Boolean(p.jaminanPelaksanaanFileUrl)} />
-                </View>
-                <View style={[styles.cell, styles.cJaminanPem, styles.iconCell]}>
-                  <PdfStatusIcon ok={Boolean(p.jaminanPemeliharaanFileUrl)} />
-                </View>
-                <View style={[styles.cell, styles.cBpjs, styles.iconCell]}>
-                  <PdfStatusIcon ok={Boolean(p.bpjsFileUrl)} />
                 </View>
                 <View style={[styles.cell, styles.cDok, styles.iconCell]}>
                   <PdfStatusIcon ok={hasDok} />
@@ -425,11 +427,14 @@ export async function GET(request: NextRequest) {
                 <View style={[styles.cell, styles.cSpm, styles.iconCell]}>
                   <PdfStatusIcon ok={hasSpm} />
                 </View>
+                <View style={[styles.cell, styles.cJaminanPem, styles.iconCell]}>
+                  <PdfStatusIcon ok={Boolean(p.jaminanPemeliharaanFileUrl)} />
+                </View>
                 <View style={[styles.cell, styles.cSp2d, styles.iconCell]}>
                   <PdfStatusIcon ok={hasSp2d} />
                 </View>
-                <View style={[styles.cell, styles.cBpjsTk, styles.iconCell]}>
-                  <PdfStatusIcon ok={Boolean(p.bpjsKetenagakerjaanFileUrl)} />
+                <View style={[styles.cell, styles.cKel, styles.iconCell]}>
+                  <PdfStatusIcon ok={hasAllKel} />
                 </View>
               </View>
             );
@@ -453,13 +458,13 @@ export async function GET(request: NextRequest) {
               {formatPersen(avgBobot, 1)}
             </Text>
             <Text style={[styles.cell, styles.cStatus]} />
+            <Text style={[styles.cell, styles.cBpjsTk]} />
             <Text style={[styles.cell, styles.cJaminan]} />
-            <Text style={[styles.cell, styles.cJaminanPem]} />
-            <Text style={[styles.cell, styles.cBpjs]} />
             <Text style={[styles.cell, styles.cDok]} />
             <Text style={[styles.cell, styles.cSpm]} />
+            <Text style={[styles.cell, styles.cJaminanPem]} />
             <Text style={[styles.cell, styles.cSp2d]} />
-            <Text style={[styles.cell, styles.cBpjsTk]} />
+            <Text style={[styles.cell, styles.cKel]} />
           </View>
         </View>
 

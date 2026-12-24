@@ -6,7 +6,7 @@ export function PublicShell({
   user,
   children,
 }: {
-  user: Pick<UserAccount, "name" | "email" | "role">;
+  user: Pick<UserAccount, "name" | "username" | "email" | "role">;
   children: React.ReactNode;
 }) {
   return (

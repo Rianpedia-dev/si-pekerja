@@ -16,11 +16,14 @@ import {
   updatePekerjaanAction,
 } from "@/actions/pekerjaan.actions";
 import {
+  adminUpdatePengajuanAction,
   approvePengajuanAction,
   cancelPengajuanAction,
   createPengajuanHapusAction,
   createPengajuanUbahAction,
+  mintaRevisiPengajuanAction,
   rejectPengajuanAction,
+  resubmitRevisiPengajuanAction,
 } from "@/actions/pengajuan.actions";
 import {
   createInstansiAction,
@@ -31,11 +34,13 @@ import {
 import {
   markAllNotificationsReadAction,
   markNotificationReadAction,
+  markPengajuanNotificationReadAction,
   runDeadlineCheckAction,
 } from "@/actions/notifikasi.actions";
 import { updatePengaturanAction } from "@/actions/pengaturan.actions";
 import {
   createUserAccountAction,
+  deleteUserAccountAction,
   resetUserPasswordAction,
   toggleBanUserAccountAction,
   updateUserAccountAction,
@@ -92,7 +97,26 @@ interface AppStoreValue {
   ) => Promise<ActionResult<{ id: string }>>;
   batalkanPengajuan: (id: string) => Promise<ActionResult>;
   setujuiPengajuan: (id: string, catatanAdmin: string) => Promise<ActionResult>;
-  tolakPengajuan: (id: string, catatanAdmin: string) => Promise<ActionResult>;
+  tolakPengajuan: (
+    id: string,
+    catatanAdmin: string,
+    catatanRevisiField?: Record<string, string>
+  ) => Promise<ActionResult>;
+  mintaRevisiPengajuan: (
+    id: string,
+    catatanAdmin: string,
+    catatanRevisiField?: Record<string, string>
+  ) => Promise<ActionResult>;
+  adminUpdatePengajuan: (
+    id: string,
+    input: PekerjaanInput,
+    catatanAdmin?: string
+  ) => Promise<ActionResult<{ id: string }>>;
+  resubmitRevisiPengajuan: (
+    id: string,
+    input: PekerjaanInput,
+    alasanPengajuan: string
+  ) => Promise<ActionResult<{ id: string }>>;
   generateNextNomor: (kategori?: PekerjaanKategori) => Promise<string | null>;
   // Master Data
   addInstansi: (nama: string, kode: string) => Promise<ActionResult<Instansi>>;
@@ -105,21 +129,28 @@ interface AppStoreValue {
   deletePerusahaan: (id: string) => Promise<ActionResult>;
   // Notifikasi
   markNotificationRead: (id: string) => Promise<ActionResult>;
+  markPengajuanNotificationRead: (id: string) => Promise<ActionResult>;
   markAllNotificationsRead: () => Promise<ActionResult>;
   runDeadlineCheck: () => Promise<number | null>;
   // Users (Admin)
   addUser: (data: {
     name: string;
-    email: string;
+    username: string;
+    email?: string;
     password: string;
     role: UserRole;
   }) => Promise<ActionResult<UserAccount>>;
   updateUser: (
     id: string,
-    data: { name: string; role: UserRole }
+    data: { name: string; username?: string; role: UserRole }
   ) => Promise<ActionResult>;
   toggleBanUser: (id: string) => Promise<ActionResult>;
-  resetUserPassword: (id: string, newPassword: string) => Promise<ActionResult>;
+  resetUserPassword: (
+    id: string,
+    newPassword: string,
+    revokeSessions?: boolean
+  ) => Promise<ActionResult>;
+  deleteUser: (id: string) => Promise<ActionResult>;
   // Pengaturan
   updatePengaturan: (next: PengaturanSistem) => Promise<ActionResult>;
   // Helpers
@@ -158,8 +189,10 @@ export function AppStoreProvider({
   }
 
   const unreadNotifCount = React.useMemo(
-    () => db.notifikasi.filter((n) => !n.isRead).length,
-    [db.notifikasi]
+    () =>
+      db.notifikasi.filter((n) => !n.isRead).length +
+      (db.notifikasiPengajuan ?? []).filter((n) => !n.isRead).length,
+    [db.notifikasi, db.notifikasiPengajuan]
   );
 
   const pendingPengajuanCount = React.useMemo(() => {
@@ -169,10 +202,12 @@ export function AppStoreProvider({
 
   const pengajuanAttention = React.useMemo(() => {
     if (currentUser.role !== "operator") return false;
-    const latest = [...(db.pengajuan ?? [])].sort((a, b) =>
-      b.updatedAt.localeCompare(a.updatedAt)
-    )[0];
-    return latest?.status === "DISETUJUI" || latest?.status === "DITOLAK";
+    return (db.pengajuan ?? []).some(
+      (item) =>
+        item.status === "PERLU_REVISI" ||
+        item.status === "DISETUJUI" ||
+        item.status === "DITOLAK"
+    );
   }, [currentUser.role, db.pengajuan]);
 
   const logout = React.useCallback(async () => {
@@ -318,13 +353,73 @@ export function AppStoreProvider({
   );
 
   const tolakPengajuan = React.useCallback(
-    async (id: string, catatanAdmin: string): Promise<ActionResult> => {
+    async (
+      id: string,
+      catatanAdmin: string,
+      catatanRevisiField?: Record<string, string>
+    ): Promise<ActionResult> => {
       const res = await safeAction(() =>
-        rejectPengajuanAction({ id, catatanAdmin })
+        rejectPengajuanAction({ id, catatanAdmin, catatanRevisiField })
       );
       if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       router.refresh();
       return { ok: true };
+    },
+    [router]
+  );
+
+  const mintaRevisiPengajuan = React.useCallback(
+    async (
+      id: string,
+      catatanAdmin: string,
+      catatanRevisiField?: Record<string, string>
+    ): Promise<ActionResult> => {
+      const res = await safeAction(() =>
+        mintaRevisiPengajuanAction({ id, catatanAdmin, catatanRevisiField })
+      );
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
+      router.refresh();
+      return { ok: true };
+    },
+    [router]
+  );
+
+  const adminUpdatePengajuan = React.useCallback(
+    async (
+      id: string,
+      input: PekerjaanInput,
+      catatanAdmin?: string
+    ): Promise<ActionResult<{ id: string }>> => {
+      const res = await safeAction(() =>
+        adminUpdatePengajuanAction({ id, dataUsulan: input, catatanAdmin })
+      );
+      if (!res.ok || !res.id) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      router.refresh();
+      return { ok: true, data: { id: res.id } };
+    },
+    [router]
+  );
+
+  const resubmitRevisiPengajuan = React.useCallback(
+    async (
+      id: string,
+      input: PekerjaanInput,
+      alasanPengajuan: string
+    ): Promise<ActionResult<{ id: string }>> => {
+      const res = await safeAction(() =>
+        resubmitRevisiPengajuanAction({
+          id,
+          alasanPengajuan,
+          dataUsulan: input,
+        })
+      );
+      if (!res.ok || !res.id) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      router.refresh();
+      return { ok: true, data: { id: res.id } };
     },
     [router]
   );
@@ -427,6 +522,27 @@ export function AppStoreProvider({
     [router]
   );
 
+  const markPengajuanNotificationRead = React.useCallback(
+    async (id: string): Promise<ActionResult> => {
+      const res = await safeAction(() =>
+        markPengajuanNotificationReadAction(id)
+      );
+      if (!res.ok) {
+        if (res.error) toast.error(res.error);
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      setDb((prev) => ({
+        ...prev,
+        notifikasiPengajuan: (prev.notifikasiPengajuan ?? []).map((n) =>
+          n.id === id ? { ...n, isRead: true } : n
+        ),
+      }));
+      router.refresh();
+      return { ok: true };
+    },
+    [router]
+  );
+
   const markAllNotificationsRead = React.useCallback(async (): Promise<ActionResult> => {
     const res = await safeAction(() => markAllNotificationsReadAction());
     if (!res.ok) {
@@ -436,6 +552,10 @@ export function AppStoreProvider({
     setDb((prev) => ({
       ...prev,
       notifikasi: prev.notifikasi.map((n) => ({ ...n, isRead: true })),
+      notifikasiPengajuan: (prev.notifikasiPengajuan ?? []).map((n) => ({
+        ...n,
+        isRead: true,
+      })),
     }));
     router.refresh();
     return { ok: true };
@@ -454,7 +574,8 @@ export function AppStoreProvider({
   const addUser = React.useCallback(
     async (data: {
       name: string;
-      email: string;
+      username: string;
+      email?: string;
       password: string;
       role: UserRole;
     }): Promise<ActionResult<UserAccount>> => {
@@ -473,20 +594,37 @@ export function AppStoreProvider({
   const updateUser = React.useCallback(
     async (
       id: string,
-      data: { name: string; role: UserRole }
+      data: { name: string; username?: string; role: UserRole }
     ): Promise<ActionResult> => {
       const res = await safeAction(() => updateUserAccountAction(id, data));
       if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
+      const updatedName = res.user?.name ?? data.name;
+      const updatedRole = res.user?.role ?? data.role;
       setDb((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === id ? { ...u, name: data.name, role: data.role } : u
+          u.id === id
+            ? {
+                ...u,
+                name: updatedName,
+                username: res.user?.username ?? data.username ?? u.username,
+                role: updatedRole,
+              }
+            : u
         ),
       }));
+      if (id === currentUser.id) {
+        setCurrentUser((prev) => ({
+          ...prev,
+          name: updatedName,
+          username: res.user?.username ?? data.username ?? prev.username,
+          role: updatedRole,
+        }));
+      }
       router.refresh();
       return { ok: true };
     },
-    [router]
+    [currentUser.id, router]
   );
 
   const toggleBanUser = React.useCallback(
@@ -507,14 +645,32 @@ export function AppStoreProvider({
   );
 
   const resetUserPassword = React.useCallback(
-    async (id: string, newPassword: string): Promise<ActionResult> => {
+    async (
+      id: string,
+      newPassword: string,
+      revokeSessions = true
+    ): Promise<ActionResult> => {
       const res = await safeAction(() =>
-        resetUserPasswordAction(id, newPassword)
+        resetUserPasswordAction(id, newPassword, revokeSessions)
       );
       if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
       return { ok: true };
     },
     []
+  );
+
+  const deleteUser = React.useCallback(
+    async (id: string): Promise<ActionResult> => {
+      const res = await safeAction(() => deleteUserAccountAction(id));
+      if (!res.ok) return { ok: false, error: res.error, offline: res.offline };
+      setDb((prev) => ({
+        ...prev,
+        users: prev.users.filter((u) => u.id !== id),
+      }));
+      router.refresh();
+      return { ok: true };
+    },
+    [router]
   );
 
   const updatePengaturan = React.useCallback(
@@ -565,18 +721,23 @@ export function AppStoreProvider({
     batalkanPengajuan,
     setujuiPengajuan,
     tolakPengajuan,
+    mintaRevisiPengajuan,
+    adminUpdatePengajuan,
+    resubmitRevisiPengajuan,
     generateNextNomor,
     addInstansi,
     deleteInstansi,
     addPerusahaan,
     deletePerusahaan,
     markNotificationRead,
+    markPengajuanNotificationRead,
     markAllNotificationsRead,
     runDeadlineCheck,
     addUser,
     updateUser,
     toggleBanUser,
     resetUserPassword,
+    deleteUser,
     updatePengaturan,
     getUserName,
     getInstansiName,

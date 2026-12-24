@@ -90,12 +90,15 @@ describe("db-queries", () => {
     mockSelectQueue.push([]); // pekerjaan
     mockSelectQueue.push([]); // gambar
     mockSelectQueue.push([]); // dokumentasi
+    mockSelectQueue.push([]); // dokumen kelengkapan
     mockSelectQueue.push([]); // riwayat
     mockSelectQueue.push([]); // notif
+    mockSelectQueue.push([]); // notif pengajuan
     mockSelectQueue.push([
       {
         id: "usr-admin",
         name: "Admin",
+        username: "admin",
         email: "admin@sipekerja.go.id",
         role: "admin",
         banned: false,
@@ -104,6 +107,7 @@ describe("db-queries", () => {
       {
         id: "usr-op-1",
         name: "Rina",
+        username: "operator",
         email: "operator@sipekerja.go.id",
         role: "operator",
         banned: false,
@@ -115,6 +119,7 @@ describe("db-queries", () => {
     const snapshot = await fetchAuthorizedDatabaseSnapshot({
       id: "usr-op-1",
       name: "Rina",
+      username: "operator",
       email: "operator@sipekerja.go.id",
       role: "operator",
       banned: false,
@@ -123,7 +128,9 @@ describe("db-queries", () => {
 
     const adminEntry = snapshot.users.find((u) => u.id === "usr-admin");
     const selfEntry = snapshot.users.find((u) => u.id === "usr-op-1");
+    expect(adminEntry?.username).toBe("");
     expect(adminEntry?.email).toBe("");
+    expect(selfEntry?.username).toBe("operator");
     expect(selfEntry?.email).toBe("operator@sipekerja.go.id");
   });
 
@@ -166,6 +173,7 @@ describe("db-queries", () => {
     mockSelectQueue.push([{ id: "per-1", nama: "PT Karya" }]);
     mockSelectQueue.push([{ pekerjaanId: "pkj-1" }, { pekerjaanId: "pkj-1" }]);
     mockSelectQueue.push([{ pekerjaanId: "pkj-1" }, { pekerjaanId: "pkj-1" }, { pekerjaanId: "pkj-1" }]);
+    mockSelectQueue.push([]); // dokumen kelengkapan
 
     const res = await queryFilteredPekerjaanForExport({
       userId: "usr-admin-1",
@@ -216,6 +224,7 @@ describe("db-queries", () => {
     ]);
     mockSelectQueue.push([{ id: "ins-1", nama: "Dinas PU" }]);
     mockSelectQueue.push([{ id: "per-1", nama: "PT Karya" }]);
+    mockSelectQueue.push([]);
     mockSelectQueue.push([]);
     mockSelectQueue.push([]);
 

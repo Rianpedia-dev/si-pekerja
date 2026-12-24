@@ -29,11 +29,17 @@ import { summarizeDaftarPerubahan } from "@/lib/diff-pekerjaan";
 import { formatTanggalWaktuID } from "@/lib/format";
 import type { PengajuanStatus, PengajuanTipe } from "@/types/domain";
 
-type StatusTab = "MENUNGGU" | "DISETUJUI" | "DITOLAK" | "SEMUA";
+type StatusTab =
+  | "MENUNGGU"
+  | "PERLU_REVISI"
+  | "DISETUJUI"
+  | "DITOLAK"
+  | "SEMUA";
 type TipeFilter = "SEMUA" | PengajuanTipe;
 
 const STATUS_TABS: { value: StatusTab; label: string }[] = [
   { value: "MENUNGGU", label: "Menunggu" },
+  { value: "PERLU_REVISI", label: "Perlu Revisi" },
   { value: "DISETUJUI", label: "Disetujui" },
   { value: "DITOLAK", label: "Ditolak" },
   { value: "SEMUA", label: "Semua" },
@@ -142,7 +148,16 @@ export default function PengajuanListPage() {
                         className="h-7 text-xs"
                         render={<Link href={`/pengajuan/${item.id}`} />}
                       >
-                        {isAdmin && item.status === "MENUNGGU" ? "Tinjau" : "Lihat"}
+                        {isAdmin &&
+                        (item.status === "MENUNGGU" ||
+                          item.status === "PERLU_REVISI")
+                          ? "Tinjau"
+                          : !isAdmin &&
+                              item.tipe === "UBAH" &&
+                              (item.status === "PERLU_REVISI" ||
+                                item.status === "DITOLAK")
+                            ? "Revisi"
+                            : "Lihat"}
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -180,7 +195,16 @@ export default function PengajuanListPage() {
                     className="h-8 w-full text-xs"
                     render={<Link href={`/pengajuan/${item.id}`} />}
                   >
-                    {isAdmin && item.status === "MENUNGGU" ? "Tinjau" : "Lihat"}
+                    {isAdmin &&
+                    (item.status === "MENUNGGU" ||
+                      item.status === "PERLU_REVISI")
+                      ? "Tinjau"
+                      : !isAdmin &&
+                          item.tipe === "UBAH" &&
+                          (item.status === "PERLU_REVISI" ||
+                            item.status === "DITOLAK")
+                        ? "Revisi"
+                        : "Lihat"}
                   </Button>
                 </CardContent>
               </Card>

@@ -92,10 +92,13 @@ const sampleExportData = {
       nomorSpk: "SPK/001/2026",
       jaminanPelaksanaanFileUrl: "/api/files/dokumentasi/jp.pdf",
       jaminanPemeliharaanFileUrl: "/api/files/dokumentasi/jpem.pdf",
-      bpjsFileUrl: "/api/files/dokumentasi/bpjs.pdf",
       noSpm: "SPM-001",
       noSp2d: "SP2D-001",
       bpjsKetenagakerjaanFileUrl: "/api/files/dokumentasi/bpjstk.pdf",
+      hasLaporan: true,
+      hasShopDrawing: true,
+      hasAsBuiltDrawing: false,
+      hasCco: true,
       gambarCount: 2,
       dokumentasiCount: 1,
       rabNominal: 500_000_000,
@@ -129,10 +132,13 @@ const sampleExportData = {
       nomorSpk: "SPK/002/2026",
       jaminanPelaksanaanFileUrl: null,
       jaminanPemeliharaanFileUrl: null,
-      bpjsFileUrl: null,
       noSpm: null,
       noSp2d: null,
       bpjsKetenagakerjaanFileUrl: null,
+      hasLaporan: false,
+      hasShopDrawing: false,
+      hasAsBuiltDrawing: false,
+      hasCco: false,
       gambarCount: 0,
       dokumentasiCount: 0,
       rabNominal: 200_000_000,
@@ -267,11 +273,14 @@ describe("API Export (Excel & PDF) and Cron", () => {
       expect(sheet1.getRow(5).getCell(19).value).toBe("Lengkap");
       expect(sheet1.getRow(5).getCell(20).value).toBe("Lengkap");
       expect(sheet1.getRow(5).getCell(21).value).toBe("Lengkap");
-      expect(sheet1.getRow(5).getCell(22).value).toBe("Lengkap");
-      expect(sheet1.getRow(5).getCell(23).value).toBe("SPM-001");
+      expect(sheet1.getRow(5).getCell(22).value).toBe("SPM-001");
+      expect(sheet1.getRow(5).getCell(23).value).toBe("Lengkap");
       expect(sheet1.getRow(5).getCell(24).value).toBe("SP2D-001");
       expect(sheet1.getRow(5).getCell(25).value).toBe("Lengkap");
-      expect(sheet1.getRow(5).getCell(26).value).toBe("Catatan uji");
+      expect(sheet1.getRow(5).getCell(26).value).toBe("Lengkap");
+      expect(sheet1.getRow(5).getCell(27).value).toBe("Belum");
+      expect(sheet1.getRow(5).getCell(28).value).toBe("Lengkap");
+      expect(sheet1.getRow(5).getCell(29).value).toBe("Catatan uji");
       expect(sheet1.getRow(7).getCell(7).value).toMatchObject({
         formula: "SUM(G5:G6)",
         result: 700_000_000,

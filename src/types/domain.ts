@@ -20,9 +20,25 @@ export type DeadlineLevel =
 
 export type NotifLevel = "H7" | "H3" | "H0" | "OVERDUE";
 
+export type DokumenKelengkapanJenis =
+  | "LAPORAN"
+  | "SHOP_DRAWING"
+  | "AS_BUILT_DRAWING"
+  | "CCO";
+
+export type NotifPengajuanEvent =
+  | "DIAJUKAN"
+  | "DIEDIT_ADMIN"
+  | "PERLU_REVISI"
+  | "REVISI_DIKIRIM"
+  | "DISETUJUI"
+  | "DITOLAK"
+  | "DIBATALKAN";
+
 export interface UserAccount {
   id: string;
   name: string;
+  username: string;
   email: string;
   role: UserRole;
   banned: boolean;
@@ -69,6 +85,19 @@ export interface PekerjaanDokumentasi {
   createdAt: string;
 }
 
+export interface PekerjaanDokumenKelengkapan {
+  id: string;
+  pekerjaanId: string;
+  jenis: DokumenKelengkapanJenis;
+  fileUrl: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  urutan: number;
+  uploadedBy: string;
+  createdAt: string;
+}
+
 export interface PekerjaanRiwayat {
   id: string;
   pekerjaanId: string;
@@ -95,9 +124,6 @@ export interface Pekerjaan {
   jaminanPemeliharaan?: string | null;
   jaminanPemeliharaanFileName?: string | null;
   jaminanPemeliharaanFileUrl?: string | null;
-  bpjs?: string | null;
-  bpjsFileName?: string | null;
-  bpjsFileUrl?: string | null;
   noSpm?: string | null;
   noSp2d?: string | null;
   bpjsKetenagakerjaan?: string | null;
@@ -116,6 +142,7 @@ export interface Pekerjaan {
   keterangan: string;
   gambar: PekerjaanGambar[];
   dokumentasi?: PekerjaanDokumentasi[];
+  dokumenKelengkapan?: PekerjaanDokumenKelengkapan[];
   createdBy: string;
   updatedBy: string;
   createdAt: string;
@@ -155,6 +182,7 @@ export type PengajuanTipe = "UBAH" | "HAPUS";
 
 export type PengajuanStatus =
   | "MENUNGGU"
+  | "PERLU_REVISI"
   | "DISETUJUI"
   | "DITOLAK"
   | "DIBATALKAN";
@@ -185,6 +213,8 @@ export interface PengajuanFieldDiff {
   captionChanged?: number;
   dokumentasiAdded?: number;
   dokumentasiRemoved?: number;
+  kelengkapanAdded?: number;
+  kelengkapanRemoved?: number;
 }
 
 export interface PengajuanGambarItem {
@@ -222,9 +252,26 @@ export interface PengajuanPerubahan {
   baseUpdatedAt: string;
   ditinjauOleh: string | null;
   catatanAdmin: string;
+  catatanRevisiField?: Record<string, string>;
+  dieditOlehAdmin?: boolean;
+  adminEditedAt?: string | null;
+  adminEditedBy?: string | null;
   ditinjauAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface NotifikasiPengajuan {
+  id: string;
+  pengajuanId: string;
+  pekerjaanId: string;
+  penerimaUserId: string;
+  event: NotifPengajuanEvent;
+  judul: string;
+  pesan: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
 }
 
 export interface PekerjaanInput {
@@ -240,9 +287,6 @@ export interface PekerjaanInput {
   jaminanPemeliharaan?: string | null;
   jaminanPemeliharaanFileName?: string | null;
   jaminanPemeliharaanFileUrl?: string | null;
-  bpjs?: string | null;
-  bpjsFileName?: string | null;
-  bpjsFileUrl?: string | null;
   noSpm?: string | null;
   noSp2d?: string | null;
   bpjsKetenagakerjaan?: string | null;
@@ -262,6 +306,7 @@ export interface PekerjaanInput {
   catatanPerubahan?: string;
   gambar: Omit<PekerjaanGambar, "pekerjaanId">[];
   dokumentasi?: Omit<PekerjaanDokumentasi, "pekerjaanId">[];
+  dokumenKelengkapan?: Omit<PekerjaanDokumenKelengkapan, "pekerjaanId">[];
 }
 
 export interface DeadlineInfo {
@@ -279,6 +324,7 @@ export interface DemoDatabase {
   pekerjaan: Pekerjaan[];
   riwayat: PekerjaanRiwayat[];
   notifikasi: NotifikasiMasa[];
+  notifikasiPengajuan?: NotifikasiPengajuan[];
   pengajuan: PengajuanPerubahan[];
   pengaturan: PengaturanSistem;
 }

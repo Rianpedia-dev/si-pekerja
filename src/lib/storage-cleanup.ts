@@ -4,6 +4,7 @@ import path from "node:path";
 import { db } from "@/db";
 import {
   pekerjaan,
+  pekerjaanDokumenKelengkapan,
   pekerjaanDokumentasi,
   pekerjaanGambar,
   pengajuanPerubahan,
@@ -16,7 +17,7 @@ import {
 } from "@/lib/supabase-storage";
 import type { PekerjaanInput } from "@/types/domain";
 
-const MANAGED_FOLDERS = ["images", "rab", "dokumentasi"] as const;
+const MANAGED_FOLDERS = ["images", "rab", "dokumentasi", "kelengkapan"] as const;
 const FILES_API_PREFIX = "/api/files/";
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -53,7 +54,6 @@ function addInputFileRefs(
   for (const extraUrl of [
     input.jaminanPelaksanaanFileUrl,
     input.jaminanPemeliharaanFileUrl,
-    input.bpjsFileUrl,
     input.bpjsKetenagakerjaanFileUrl,
   ]) {
     const p = extractManagedObjectPath(extraUrl);
@@ -69,12 +69,17 @@ function addInputFileRefs(
     const dokPath = extractManagedObjectPath(d.fileUrl);
     if (dokPath) target.add(dokPath);
   }
+
+  for (const k of input.dokumenKelengkapan ?? []) {
+    const kelPath = extractManagedObjectPath(k.fileUrl);
+    if (kelPath) target.add(kelPath);
+  }
 }
 
 export async function collectReferencedObjectPaths(): Promise<Set<string>> {
   const referenced = new Set<string>();
 
-  const [jobRows, gambarRows, dokumentasiRows, pengajuanRows] =
+  const [jobRows, gambarRows, dokumentasiRows, kelengkapanRows, pengajuanRows] =
     await Promise.all([
       db
         .select({
@@ -82,7 +87,6 @@ export async function collectReferencedObjectPaths(): Promise<Set<string>> {
           dokumentasiFileUrl: pekerjaan.dokumentasiFileUrl,
           jaminanPelaksanaanFileUrl: pekerjaan.jaminanPelaksanaanFileUrl,
           jaminanPemeliharaanFileUrl: pekerjaan.jaminanPemeliharaanFileUrl,
-          bpjsFileUrl: pekerjaan.bpjsFileUrl,
           bpjsKetenagakerjaanFileUrl: pekerjaan.bpjsKetenagakerjaanFileUrl,
         })
         .from(pekerjaan),
@@ -90,6 +94,9 @@ export async function collectReferencedObjectPaths(): Promise<Set<string>> {
       db
         .select({ fileUrl: pekerjaanDokumentasi.fileUrl })
         .from(pekerjaanDokumentasi),
+      db
+        .select({ fileUrl: pekerjaanDokumenKelengkapan.fileUrl })
+        .from(pekerjaanDokumenKelengkapan),
       db
         .select({
           dataSebelum: pengajuanPerubahan.dataSebelum,
@@ -106,7 +113,6 @@ export async function collectReferencedObjectPaths(): Promise<Set<string>> {
     for (const extraUrl of [
       row.jaminanPelaksanaanFileUrl,
       row.jaminanPemeliharaanFileUrl,
-      row.bpjsFileUrl,
       row.bpjsKetenagakerjaanFileUrl,
     ]) {
       const p = extractManagedObjectPath(extraUrl);
@@ -122,6 +128,11 @@ export async function collectReferencedObjectPaths(): Promise<Set<string>> {
   for (const row of dokumentasiRows) {
     const dok = extractManagedObjectPath(row.fileUrl);
     if (dok) referenced.add(dok);
+  }
+
+  for (const row of kelengkapanRows) {
+    const kel = extractManagedObjectPath(row.fileUrl);
+    if (kel) referenced.add(kel);
   }
 
   for (const row of pengajuanRows) {

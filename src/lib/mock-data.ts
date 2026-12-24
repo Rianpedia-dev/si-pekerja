@@ -150,7 +150,6 @@ type JobSeedSpec = {
   rabFile?: string | null;
   jaminanPelaksanaanFile?: string | null;
   jaminanPemeliharaanFile?: string | null;
-  bpjsFile?: string | null;
   noSpm?: string | null;
   noSp2d?: string | null;
   bpjsKetenagakerjaanFile?: string | null;
@@ -220,9 +219,6 @@ function buildPekerjaan(spec: JobSeedSpec): Pekerjaan {
     jaminanPemeliharaanFileUrl: spec.jaminanPemeliharaanFile
       ? `#mock-jpem-${slug}`
       : null,
-    bpjs: null,
-    bpjsFileName: spec.bpjsFile ?? null,
-    bpjsFileUrl: spec.bpjsFile ? `#mock-bpjs-${slug}` : null,
     noSpm: spec.noSpm ?? null,
     noSp2d: spec.noSp2d ?? null,
     bpjsKetenagakerjaan: null,
@@ -256,6 +252,7 @@ export function createInitialDemoDatabase(): DemoDatabase {
     {
       id: "usr-admin-1",
       name: "Budi Santoso",
+      username: "admin",
       email: "admin@sipekerja.go.id",
       role: "admin" as const,
       banned: false,
@@ -264,6 +261,7 @@ export function createInitialDemoDatabase(): DemoDatabase {
     {
       id: "usr-op-1",
       name: "Rina Lestari",
+      username: "operator",
       email: "operator@sipekerja.go.id",
       role: "operator" as const,
       banned: false,
@@ -272,6 +270,7 @@ export function createInitialDemoDatabase(): DemoDatabase {
     {
       id: "usr-op-2",
       name: "Ahmad Fauzi",
+      username: "ahmad.fauzi",
       email: "ahmad.fauzi@sipekerja.go.id",
       role: "operator" as const,
       banned: false,
@@ -280,6 +279,7 @@ export function createInitialDemoDatabase(): DemoDatabase {
     {
       id: "usr-op-3",
       name: "Dedi Kurniawan",
+      username: "dedi.k",
       email: "dedi.k@sipekerja.go.id",
       role: "operator" as const,
       banned: true,
@@ -288,6 +288,7 @@ export function createInitialDemoDatabase(): DemoDatabase {
     {
       id: "usr-obs-1",
       name: "Observer Monitoring",
+      username: "observer",
       email: "observer@sipekerja.go.id",
       role: "observer" as const,
       banned: false,
@@ -414,7 +415,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabNominal: 950_000_000,
       rabFile: "RAB-Rehab-SDN01-Harapan.pdf",
       jaminanPelaksanaanFile: "Jaminan-Pelaksanaan-SDN01.pdf",
-      bpjsFile: "BPJS-Kesehatan-SDN01.pdf",
       dokFiles: [
         "Berita-Acara-Progress-Minggu-12.pdf",
         "Laporan-Pengawasan-Struktur-SDN01.pdf",
@@ -461,7 +461,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabNominal: 1_850_000_000,
       rabFile: "RAB-Fiber-CoreSwitch-2026.pdf",
       jaminanPelaksanaanFile: "JP-CoreSwitch-2026.pdf",
-      bpjsFile: "BPJS-CoreSwitch-2026.pdf",
       noSpm: "SPM-014/KOMINFO/2026",
       bpjsKetenagakerjaanFile: "BPJS-TK-CoreSwitch-2026.pdf",
       dokFiles: ["BA-Uji-Koneksi-FO.pdf"],
@@ -501,7 +500,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabNominal: 680_000_000,
       rabFile: "RAB-Satu-Data-2026.pdf",
       jaminanPelaksanaanFile: "JP-Satu-Data-2026.pdf",
-      bpjsFile: "BPJS-Satu-Data-2026.pdf",
       noSpm: "SPM-022/KOMINFO/2026",
       nilaiKontrak: 645_000_000,
       masaMulai: "2026-08-03",
@@ -533,7 +531,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabNominal: 1_240_000_000,
       rabFile: "RAB-Alat-Lab-Melati.pdf",
       jaminanPelaksanaanFile: "JP-Alat-Lab-Melati.pdf",
-      bpjsFile: "BPJS-Alat-Lab-Melati.pdf",
       noSpm: "SPM-031/DINKES/2026",
       noSp2d: "SP2D-019/DINKES/2026",
       bpjsKetenagakerjaanFile: "BPJS-TK-Alat-Lab-Melati.pdf",
@@ -577,7 +574,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       nomorSpk: "SPK/005/DPUTR/2026",
       rabNominal: 1_150_000_000,
       jaminanPelaksanaanFile: "JP-Drainase-PasarBaru.pdf",
-      bpjsFile: "BPJS-Drainase-PasarBaru.pdf",
       bpjsKetenagakerjaanFile: "BPJS-TK-Drainase-PasarBaru.pdf",
       nilaiKontrak: 1_230_000_000,
       masaMulai: "2026-09-01",
@@ -616,7 +612,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabFile: "RAB-DataCenter-2026.pdf",
       jaminanPelaksanaanFile: "JP-DataCenter-2026.pdf",
       jaminanPemeliharaanFile: "JPem-DataCenter-2026.pdf",
-      bpjsFile: "BPJS-DataCenter-2026.pdf",
       noSpm: "SPM-044/KOMINFO/2026",
       noSp2d: "SP2D-038/KOMINFO/2026",
       bpjsKetenagakerjaanFile: "BPJS-TK-DataCenter-2026.pdf",
@@ -674,7 +669,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabFile: "RAB-CCTV-ATCS-2026.pdf",
       jaminanPelaksanaanFile: "JP-CCTV-ATCS-2026.pdf",
       jaminanPemeliharaanFile: "JPem-CCTV-ATCS-2026.pdf",
-      bpjsFile: "BPJS-CCTV-ATCS-2026.pdf",
       noSpm: "SPM-009/DISHUB/2026",
       noSp2d: "SP2D-008/DISHUB/2026",
       bpjsKetenagakerjaanFile: "BPJS-TK-CCTV-ATCS-2026.pdf",
@@ -716,7 +710,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabFile: "RAB-Pemeliharaan-BPKAD.pdf",
       jaminanPelaksanaanFile: "JP-BPKAD-2026.pdf",
       jaminanPemeliharaanFile: "JPem-BPKAD-2026.pdf",
-      bpjsFile: "BPJS-BPKAD-2026.pdf",
       noSpm: "SPM-052/BPKAD/2026",
       noSp2d: "SP2D-047/BPKAD/2026",
       dokFiles: ["BAST-Gedung-Arsip.pdf"],
@@ -780,7 +773,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabNominal: 6_850_000_000,
       rabFile: "RAB-Rawat-Inap-RSUD.pdf",
       jaminanPelaksanaanFile: "JP-Rawat-Inap-RSUD.pdf",
-      bpjsFile: "BPJS-Rawat-Inap-RSUD.pdf",
       bpjsKetenagakerjaanFile: "BPJS-TK-Rawat-Inap-RSUD.pdf",
       dokFiles: [
         "Laporan-Uji-Beton-K300.pdf",
@@ -878,7 +870,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabNominal: 880_000_000,
       rabFile: "RAB-Server-Backup-2026.pdf",
       jaminanPelaksanaanFile: "JP-Server-Backup.pdf",
-      bpjsFile: "BPJS-Server-Backup.pdf",
       noSpm: "SPM-061/KOMINFO/2026",
       nilaiKontrak: 845_000_000,
       masaMulai: "2026-09-15",
@@ -990,7 +981,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabNominal: 620_000_000,
       rabFile: "RAB-Pustu-Timur.pdf",
       jaminanPelaksanaanFile: "JP-Pustu-Timur.pdf",
-      bpjsFile: "BPJS-Pustu-Timur.pdf",
       noSpm: "SPM-077/DINKES/2026",
       dokFiles: ["BA-Pemeriksaan-Lapangan-Pustu.pdf"],
       nilaiKontrak: 620_000_000,
@@ -1030,7 +1020,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabFile: "RAB-Jalan-Poros-2025.pdf",
       jaminanPelaksanaanFile: "JP-Jalan-Poros-2025.pdf",
       jaminanPemeliharaanFile: "JPem-Jalan-Poros-2025.pdf",
-      bpjsFile: "BPJS-Jalan-Poros-2025.pdf",
       noSpm: "SPM-210/DPUTR/2025",
       noSp2d: "SP2D-198/DPUTR/2025",
       bpjsKetenagakerjaanFile: "BPJS-TK-Jalan-Poros-2025.pdf",
@@ -1074,7 +1063,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       rabNominal: 1_950_000_000,
       rabFile: "RAB-Ambulance-2025.pdf",
       jaminanPelaksanaanFile: "JP-Ambulance-2025.pdf",
-      bpjsFile: "BPJS-Ambulance-2025.pdf",
       noSpm: "SPM-215/DINKES/2025",
       noSp2d: "SP2D-204/DINKES/2025",
       bpjsKetenagakerjaanFile: "BPJS-TK-Ambulance-2025.pdf",
@@ -1146,7 +1134,6 @@ export function createInitialDemoDatabase(): DemoDatabase {
       nomorSpk: "SPK/019/DISHUB/2026",
       rabNominal: 1_100_000_000,
       jaminanPelaksanaanFile: "JP-PJU-TS-2026.pdf",
-      bpjsFile: "BPJS-PJU-TS-2026.pdf",
       noSpm: "SPM-018/DISHUB/2026",
       nilaiKontrak: 1_140_000_000,
       masaMulai: "2026-03-01",

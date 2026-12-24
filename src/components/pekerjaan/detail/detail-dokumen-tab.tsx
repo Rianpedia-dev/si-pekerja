@@ -4,15 +4,24 @@ import * as React from "react";
 import {
   CheckCircle2,
   Download,
+  Eye,
   FileCheck2,
+  FilePlus2,
   FileSpreadsheet,
   FileText,
   Lock,
+  MoreHorizontal,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import {
   Table,
@@ -27,14 +36,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { formatFileSize } from "@/lib/format";
+import {
+  DOKUMEN_KELENGKAPAN_META,
+  DOKUMEN_KELENGKAPAN_OPTIONS,
+} from "@/lib/format";
 import type { Pekerjaan, PekerjaanDokumentasi } from "@/types/domain";
+import { isDemoFileUrl, withDownloadParam } from "@/lib/upload-client";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
-export function isDemoFileUrl(url?: string | null): boolean {
-  return !url || url.startsWith("#");
-}
+export { isDemoFileUrl };
 
 export function DokumenDownloadIconButton({
   url,
@@ -76,53 +87,71 @@ export function DokumenDownloadIconButton({
   }
 
   const demo = isDemoFileUrl(url);
-  const tooltipText = demo
-    ? "File contoh (data demo)"
-    : `Unduh ${label}`;
+  const downloadUrl = demo ? "#" : withDownloadParam(url, fileName);
+
+  const handleDemoClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    action: "melihat" | "mengunduh"
+  ) => {
+    if (demo) {
+      e.preventDefault();
+      toast.info(
+        `Ini file contoh (data demo). Unggah file asli untuk ${action}.`
+      );
+    }
+  };
 
   return (
-    <Tooltip>
-      <TooltipTrigger
+    <DropdownMenu>
+      <DropdownMenuTrigger
         render={
           <Button
-            variant="outline"
+            type="button"
+            variant="ghost"
             size="icon-sm"
-            aria-label={`Unduh ${label}`}
-            className={cn(
-              "size-9 shrink-0 sm:size-8",
-              demo && "text-muted-foreground hover:text-foreground",
-              className
-            )}
-            render={
-              <a
-                href={demo ? "#" : url}
-                download={fileName ?? undefined}
-                target={demo ? undefined : "_blank"}
-                rel="noreferrer"
-                onClick={(e) => {
-                  if (demo) {
-                    e.preventDefault();
-                    toast.info(
-                      "Ini file contoh (data demo). Unggah file asli untuk mengunduh."
-                    );
-                  }
-                }}
-              />
-            }
+            aria-label={`Aksi untuk ${label}`}
+            title={`Aksi untuk ${label}`}
+            className={cn("size-9 shrink-0 sm:size-8", className)}
           >
-            <Download className="size-3.5" />
+            <MoreHorizontal className="size-4" />
           </Button>
         }
       />
-      <TooltipContent>{tooltipText}</TooltipContent>
-    </Tooltip>
+      <DropdownMenuContent align="end" className="w-36">
+        <DropdownMenuItem
+          render={
+            <a
+              href={demo ? "#" : url}
+              target={demo ? undefined : "_blank"}
+              rel="noreferrer"
+              onClick={(e) => handleDemoClick(e, "melihat")}
+            />
+          }
+        >
+          <Eye className="size-3.5" />
+          <span>Lihat</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          render={
+            <a
+              href={downloadUrl}
+              download={demo ? undefined : (fileName ?? undefined)}
+              onClick={(e) => handleDemoClick(e, "mengunduh")}
+            />
+          }
+        >
+          <Download className="size-3.5" />
+          <span>Unduh</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
 type DocRow = {
   key: string;
   label: string;
-  category: "rab" | "jaminan" | "bpjs" | "dok";
+  category: "rab" | "jaminan" | "bpjs_tk" | "dok" | "kelengkapan";
   fileName: string | null;
   fileUrl: string | null;
   fileSize?: number;
@@ -130,13 +159,24 @@ type DocRow = {
 
 function CategoryIcon({ category }: { category: DocRow["category"] }) {
   if (category === "rab") {
-    return <FileSpreadsheet className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />;
+    return (
+      <FileSpreadsheet className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+    );
   }
   if (category === "jaminan") {
-    return <ShieldCheck className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />;
+    return (
+      <ShieldCheck className="size-4 shrink-0 text-sky-600 dark:text-sky-400" />
+    );
   }
-  if (category === "bpjs") {
-    return <FileCheck2 className="size-4 shrink-0 text-indigo-600 dark:text-indigo-400" />;
+  if (category === "bpjs_tk") {
+    return (
+      <FileCheck2 className="size-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+    );
+  }
+  if (category === "kelengkapan") {
+    return (
+      <FilePlus2 className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+    );
   }
   return <FileText className="size-4 shrink-0 text-muted-foreground" />;
 }
@@ -174,16 +214,9 @@ export function DetailDokumenTab({
         fileUrl: pekerjaan.jaminanPemeliharaanFileUrl ?? null,
       },
       {
-        key: "bpjs",
-        label: "BPJS",
-        category: "bpjs",
-        fileName: pekerjaan.bpjsFileName ?? null,
-        fileUrl: pekerjaan.bpjsFileUrl ?? null,
-      },
-      {
         key: "bpjstk",
         label: "BPJS Ketenagakerjaan",
-        category: "bpjs",
+        category: "bpjs_tk",
         fileName: pekerjaan.bpjsKetenagakerjaanFileName ?? null,
         fileUrl: pekerjaan.bpjsKetenagakerjaanFileUrl ?? null,
       },
@@ -192,7 +225,7 @@ export function DetailDokumenTab({
     if (dokItems.length === 0) {
       base.push({
         key: "dok-empty",
-        label: "Lampiran Dokumentasi",
+        label: "Foto Pekerjaan",
         category: "dok",
         fileName: null,
         fileUrl: null,
@@ -203,14 +236,43 @@ export function DetailDokumenTab({
           key: `dok-${dok.id}`,
           label:
             dokItems.length > 1
-              ? `Lampiran Dokumentasi #${idx + 1}`
-              : "Lampiran Dokumentasi",
+              ? `Foto Pekerjaan #${idx + 1}`
+              : "Foto Pekerjaan",
           category: "dok",
           fileName: dok.fileName,
           fileUrl: dok.fileUrl,
           fileSize: dok.fileSize,
         });
       });
+    }
+
+    const kelList = pekerjaan.dokumenKelengkapan ?? [];
+    for (const jenis of DOKUMEN_KELENGKAPAN_OPTIONS) {
+      const label = DOKUMEN_KELENGKAPAN_META[jenis].label;
+      const groupFiles = kelList.filter((item) => item.jenis === jenis);
+      if (groupFiles.length === 0) {
+        base.push({
+          key: `kel-${jenis}-empty`,
+          label: `Kelengkapan: ${label}`,
+          category: "kelengkapan",
+          fileName: null,
+          fileUrl: null,
+        });
+      } else {
+        groupFiles.forEach((file, idx) => {
+          base.push({
+            key: `kel-${file.id}`,
+            label:
+              groupFiles.length > 1
+                ? `Kelengkapan: ${label} #${idx + 1}`
+                : `Kelengkapan: ${label}`,
+            category: "kelengkapan",
+            fileName: file.fileName,
+            fileUrl: file.fileUrl,
+            fileSize: file.fileSize,
+          });
+        });
+      }
     }
 
     return base;
@@ -257,9 +319,6 @@ export function DetailDokumenTab({
                   {hasFile ? (
                     <p className="break-all text-[11px] text-muted-foreground">
                       {row.fileName || "Berkas terlampir"}
-                      {typeof row.fileSize === "number" && row.fileSize > 0
-                        ? ` • ${formatFileSize(row.fileSize)}`
-                        : ""}
                     </p>
                   ) : (
                     <p className="text-[11px] text-muted-foreground">
@@ -286,7 +345,7 @@ export function DetailDokumenTab({
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              <TableHead className="min-w-[170px] pl-3 text-xs">
+              <TableHead className="min-w-[200px] pl-3 text-xs">
                 Dokumen
               </TableHead>
               <TableHead className="min-w-[160px] text-xs">
@@ -296,7 +355,7 @@ export function DetailDokumenTab({
                 Status
               </TableHead>
               <TableHead className="w-[80px] pr-3 text-right text-xs">
-                Unduh
+                Aksi
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -313,20 +372,12 @@ export function DetailDokumenTab({
                   </TableCell>
                   <TableCell className="max-w-[260px] py-2.5">
                     {hasFile ? (
-                      <div className="min-w-0">
-                        <p
-                          className="truncate text-xs text-foreground"
-                          title={row.fileName ?? undefined}
-                        >
-                          {row.fileName || "Berkas terlampir"}
-                        </p>
-                        {typeof row.fileSize === "number" &&
-                          row.fileSize > 0 && (
-                            <p className="text-[11px] text-muted-foreground tabular-nums">
-                              {formatFileSize(row.fileSize)}
-                            </p>
-                          )}
-                      </div>
+                      <p
+                        className="truncate text-xs text-foreground"
+                        title={row.fileName ?? undefined}
+                      >
+                        {row.fileName || "Berkas terlampir"}
+                      </p>
                     ) : (
                       <span className="text-xs text-muted-foreground">-</span>
                     )}

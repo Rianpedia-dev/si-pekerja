@@ -76,7 +76,6 @@ describe("public-queries", () => {
         nomorSpk: "SPK/01/2026",
         jaminanPelaksanaanFileUrl: "/api/files/dokumentasi/jp.pdf",
         jaminanPemeliharaanFileUrl: null,
-        bpjsFileUrl: "/api/files/dokumentasi/bpjs.pdf",
         noSpm: "SPM-01",
         noSp2d: "SP2D-01",
         bpjsKetenagakerjaanFileUrl: null,
@@ -107,6 +106,7 @@ describe("public-queries", () => {
       },
     ]);
     mockSelectQueue.push([]); // dokumentasi rows
+    mockSelectQueue.push([]); // dokumen kelengkapan rows
 
     const data = await fetchPublicMonitoringData();
 
@@ -131,10 +131,13 @@ describe("public-queries", () => {
       nomorSpk: "SPK/01/2026",
       hasJaminanPelaksanaan: true,
       hasJaminanPemeliharaan: false,
-      hasBpjs: true,
       noSpm: "SPM-01",
       noSp2d: "SP2D-01",
       hasBpjsKetenagakerjaan: false,
+      hasLaporan: false,
+      hasShopDrawing: false,
+      hasAsBuiltDrawing: false,
+      hasCco: false,
       rabNominal: 1000000,
       nilaiKontrak: 950000,
       masaMulai: "2026-01-01",
@@ -159,6 +162,7 @@ describe("public-queries", () => {
   });
 
   it("handles empty data and falls back to default public thresholds", async () => {
+    mockSelectQueue.push([]);
     mockSelectQueue.push([]);
     mockSelectQueue.push([]);
     mockSelectQueue.push([]);

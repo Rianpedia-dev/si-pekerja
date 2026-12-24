@@ -23,6 +23,25 @@ export const pekerjaanDokumentasiInputSchema = z.object({
   createdAt: z.string().optional(),
 });
 
+export const dokumenKelengkapanJenisSchema = z.enum([
+  "LAPORAN",
+  "SHOP_DRAWING",
+  "AS_BUILT_DRAWING",
+  "CCO",
+]);
+
+export const pekerjaanDokumenKelengkapanInputSchema = z.object({
+  id: z.string().optional(),
+  jenis: dokumenKelengkapanJenisSchema,
+  fileUrl: z.string().min(1),
+  fileName: z.string().min(1).max(255),
+  mimeType: z.string().min(1).max(150),
+  fileSize: z.number().int().nonnegative(),
+  urutan: z.number().int().positive().optional(),
+  uploadedBy: z.string().optional(),
+  createdAt: z.string().optional(),
+});
+
 export const pekerjaanInputSchema = z
   .object({
     kategori: z
@@ -47,9 +66,6 @@ export const pekerjaanInputSchema = z
     jaminanPemeliharaan: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
     jaminanPemeliharaanFileName: z.string().max(255).nullable().optional(),
     jaminanPemeliharaanFileUrl: z.string().nullable().optional(),
-    bpjs: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
-    bpjsFileName: z.string().max(255).nullable().optional(),
-    bpjsFileUrl: z.string().nullable().optional(),
     noSpm: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
     noSp2d: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
     bpjsKetenagakerjaan: z.string().trim().max(150, "Maksimal 150 karakter").nullable().optional(),
@@ -78,6 +94,9 @@ export const pekerjaanInputSchema = z
     catatanPerubahan: z.string().max(500).optional().default(""),
     gambar: z.array(pekerjaanGambarInputSchema).default([]),
     dokumentasi: z.array(pekerjaanDokumentasiInputSchema).default([]),
+    dokumenKelengkapan: z
+      .array(pekerjaanDokumenKelengkapanInputSchema)
+      .default([]),
   })
   .refine((data) => data.masaSelesai >= data.masaMulai, {
     message: "Masa selesai harus sama atau setelah masa mulai",

@@ -336,13 +336,16 @@ export async function GET(request: NextRequest) {
       { key: "masaStatus", width: 18 },
       { key: "bobot", width: 12 },
       { key: "status", width: 14 },
-      { key: "jaminanPelaksanaan", width: 20 },
-      { key: "jaminanPemeliharaan", width: 20 },
-      { key: "bpjs", width: 14 },
-      { key: "dokumentasi", width: 15 },
-      { key: "noSpm", width: 20 },
-      { key: "noSp2d", width: 20 },
       { key: "bpjsKetenagakerjaan", width: 20 },
+      { key: "jaminanPelaksanaan", width: 20 },
+      { key: "dokumentasi", width: 16 },
+      { key: "noSpm", width: 20 },
+      { key: "jaminanPemeliharaan", width: 20 },
+      { key: "noSp2d", width: 20 },
+      { key: "kelLaporan", width: 13 },
+      { key: "kelShopDrawing", width: 14 },
+      { key: "kelAsBuiltDrawing", width: 16 },
+      { key: "kelCco", width: 12 },
       { key: "keterangan", width: 32 },
     ];
 
@@ -353,7 +356,7 @@ export async function GET(request: NextRequest) {
         : "";
     applyKopAndLogo(
       sheet,
-      "Z",
+      "AC",
       `${settings.kopSubjudul} — ${settings.kopNamaInstansi} (${scopeLabel})`,
       `Dicetak: ${printedAt} | Pencetak: ${session.user.name} | Filter: ${filterSummary}${scopeNote}`
     );
@@ -377,13 +380,16 @@ export async function GET(request: NextRequest) {
       "Status Masa",
       "Bobot",
       "Status",
-      "Jaminan Pelaksanaan",
-      "Jaminan Pemeliharaan",
-      "BPJS",
-      "Dokumentasi",
-      "No. SPM",
-      "No. SP2D",
       "BPJS Ketenagakerjaan",
+      "Jaminan Pelaksanaan",
+      "Foto Pekerjaan",
+      "No. SPM",
+      "Jaminan Pemeliharaan",
+      "No. SP2D",
+      "Laporan",
+      "Shop Drawing",
+      "As Built Drawing",
+      "CCO",
       "Keterangan",
     ];
     const headerRow = sheet.getRow(4);
@@ -435,22 +441,25 @@ export async function GET(request: NextRequest) {
         masaStatus: p.deadline.shortLabel,
         bobot: p.bobotProgres / 100,
         status: STATUS_META[p.status].label,
+        bpjsKetenagakerjaan: formatDokumenStatus(
+          Boolean(p.bpjsKetenagakerjaanFileUrl)
+        ),
         jaminanPelaksanaan: formatDokumenStatus(
           Boolean(p.jaminanPelaksanaanFileUrl)
         ),
-        jaminanPemeliharaan: formatDokumenStatus(
-          Boolean(p.jaminanPemeliharaanFileUrl)
-        ),
-        bpjs: formatDokumenStatus(Boolean(p.bpjsFileUrl)),
         dokumentasi: formatDokumenStatus(
           Boolean(p.dokumentasiFileUrl),
           p.dokumentasiCount
         ),
         noSpm: p.noSpm?.trim() || "-",
-        noSp2d: p.noSp2d?.trim() || "-",
-        bpjsKetenagakerjaan: formatDokumenStatus(
-          Boolean(p.bpjsKetenagakerjaanFileUrl)
+        jaminanPemeliharaan: formatDokumenStatus(
+          Boolean(p.jaminanPemeliharaanFileUrl)
         ),
+        noSp2d: p.noSp2d?.trim() || "-",
+        kelLaporan: formatDokumenStatus(p.hasLaporan),
+        kelShopDrawing: formatDokumenStatus(p.hasShopDrawing),
+        kelAsBuiltDrawing: formatDokumenStatus(p.hasAsBuiltDrawing),
+        kelCco: formatDokumenStatus(p.hasCco),
         keterangan: p.keterangan?.trim() || "-",
       });
       r.height = 22;
@@ -472,7 +481,9 @@ export async function GET(request: NextRequest) {
         };
 
         if (
-          [1, 6, 8, 13, 14, 15, 16, 18, 19, 20, 21, 22, 25].includes(colNumber)
+          [1, 6, 8, 13, 14, 15, 16, 18, 19, 20, 21, 23, 25, 26, 27, 28].includes(
+            colNumber
+          )
         ) {
           cell.alignment = { horizontal: "center", vertical: "middle" };
         } else if ([7, 11, 12, 17].includes(colNumber)) {
@@ -523,7 +534,7 @@ export async function GET(request: NextRequest) {
 
     sheet.autoFilter = {
       from: { row: 4, column: 1 },
-      to: { row: Math.max(4, 4 + sheetRows.length), column: 26 },
+      to: { row: Math.max(4, 4 + sheetRows.length), column: 29 },
     };
 
     const totalRab = sheetRows.reduce((s, r) => s + r.rabNominal, 0);
@@ -561,6 +572,9 @@ export async function GET(request: NextRequest) {
       sheetRows.length > 0
         ? { formula: `AVERAGE(Q5:Q${lastDataRow})`, result: avgBobot / 100 }
         : 0,
+      "",
+      "",
+      "",
       "",
       "",
       "",

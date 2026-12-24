@@ -1,7 +1,9 @@
 import { createAccessControl } from "better-auth/plugins/access";
+import { adminAc, defaultStatements } from "better-auth/plugins/admin/access";
 import type { UserRole } from "@/types/domain";
 
 export const statement = {
+  ...defaultStatements,
   pekerjaan: ["create", "read", "read_all", "update", "update_all", "delete"],
   monitoring: ["read"],
   laporan: ["export_excel", "export_pdf"],
@@ -21,6 +23,7 @@ export const operatorRole = ac.newRole({
 });
 
 export const adminRole = ac.newRole({
+  ...adminAc.statements,
   pekerjaan: ["create", "read", "read_all", "update", "update_all", "delete"],
   monitoring: ["read"],
   laporan: ["export_excel", "export_pdf"],

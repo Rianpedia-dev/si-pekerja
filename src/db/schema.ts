@@ -46,6 +46,22 @@ export const pengajuanTipeEnum = pgEnum("pengajuan_tipe", ["UBAH", "HAPUS"]);
 
 export const pengajuanStatusEnum = pgEnum("pengajuan_status", [
   "MENUNGGU",
+  "PERLU_REVISI",
+  "DISETUJUI",
+  "DITOLAK",
+  "DIBATALKAN",
+]);
+
+export const dokumenKelengkapanJenisEnum = pgEnum(
+  "dokumen_kelengkapan_jenis",
+  ["LAPORAN", "SHOP_DRAWING", "AS_BUILT_DRAWING", "CCO"]
+);
+
+export const notifPengajuanEventEnum = pgEnum("notif_pengajuan_event", [
+  "DIAJUKAN",
+  "DIEDIT_ADMIN",
+  "PERLU_REVISI",
+  "REVISI_DIKIRIM",
   "DISETUJUI",
   "DITOLAK",
   "DIBATALKAN",
@@ -98,9 +114,6 @@ export const pekerjaan = pgTable(
     jaminanPemeliharaan: text("jaminan_pemeliharaan"),
     jaminanPemeliharaanFileName: text("jaminan_pemeliharaan_file_name"),
     jaminanPemeliharaanFileUrl: text("jaminan_pemeliharaan_file_url"),
-    bpjs: text("bpjs"),
-    bpjsFileName: text("bpjs_file_name"),
-    bpjsFileUrl: text("bpjs_file_url"),
     noSpm: text("no_spm"),
     noSp2d: text("no_sp2d"),
     bpjsKetenagakerjaan: text("bpjs_ketenagakerjaan"),
@@ -214,6 +227,33 @@ export const pekerjaanDokumentasi = pgTable(
   (table) => [index("idx_pekerjaan_dokumentasi_pkj").on(table.pekerjaanId)]
 );
 
+export const pekerjaanDokumenKelengkapan = pgTable(
+  "pekerjaan_dokumen_kelengkapan",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .$defaultFn(() => generateUuidV7()),
+    pekerjaanId: uuid("pekerjaan_id")
+      .notNull()
+      .references(() => pekerjaan.id, { onDelete: "cascade" }),
+    jenis: dokumenKelengkapanJenisEnum("jenis").notNull(),
+    fileUrl: text("file_url").notNull(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    fileSize: integer("file_size").notNull(),
+    urutan: integer("urutan").default(1).notNull(),
+    uploadedBy: text("uploaded_by")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("idx_dok_kelengkapan_pkj_jenis").on(table.pekerjaanId, table.jenis),
+  ]
+);
+
 export const pekerjaanRiwayat = pgTable(
   "pekerjaan_riwayat",
   {
@@ -294,6 +334,15 @@ export const pengajuanPerubahan = pgTable(
       onDelete: "set null",
     }),
     catatanAdmin: text("catatan_admin").default("").notNull(),
+    catatanRevisiField: jsonb("catatan_revisi_field")
+      .$type<Record<string, string>>()
+      .default({})
+      .notNull(),
+    dieditOlehAdmin: boolean("diedit_oleh_admin").default(false).notNull(),
+    adminEditedAt: timestamp("admin_edited_at", { withTimezone: true }),
+    adminEditedBy: text("admin_edited_by").references(() => authUser.id, {
+      onDelete: "set null",
+    }),
     ditinjauAt: timestamp("ditinjau_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -308,7 +357,40 @@ export const pengajuanPerubahan = pgTable(
     index("idx_pengajuan_pengaju").on(table.diajukanOleh, table.createdAt),
     uniqueIndex("uq_pengajuan_pending_per_pekerjaan")
       .on(table.pekerjaanId)
-      .where(sql`${table.status} = 'MENUNGGU'`),
+      .where(sql`${table.status} IN ('MENUNGGU', 'PERLU_REVISI')`),
+  ]
+);
+
+export const notifikasiPengajuan = pgTable(
+  "notifikasi_pengajuan",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .$defaultFn(() => generateUuidV7()),
+    pengajuanId: uuid("pengajuan_id")
+      .notNull()
+      .references(() => pengajuanPerubahan.id, { onDelete: "cascade" }),
+    pekerjaanId: uuid("pekerjaan_id")
+      .notNull()
+      .references(() => pekerjaan.id, { onDelete: "cascade" }),
+    penerimaUserId: text("penerima_user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    event: notifPengajuanEventEnum("event").notNull(),
+    judul: text("judul").notNull(),
+    pesan: text("pesan").notNull(),
+    isRead: boolean("is_read").default(false).notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("idx_notif_pengajuan_penerima").on(
+      table.penerimaUserId,
+      table.isRead,
+      table.createdAt
+    ),
   ]
 );
 
@@ -344,6 +426,7 @@ export const pekerjaanRelations = relations(pekerjaan, ({ one, many }) => ({
   }),
   gambar: many(pekerjaanGambar),
   dokumentasi: many(pekerjaanDokumentasi),
+  dokumenKelengkapan: many(pekerjaanDokumenKelengkapan),
   riwayat: many(pekerjaanRiwayat),
   notifikasi: many(notifikasiMasa),
   pengajuan: many(pengajuanPerubahan),
@@ -364,6 +447,16 @@ export const pekerjaanDokumentasiRelations = relations(
   ({ one }) => ({
     pekerjaan: one(pekerjaan, {
       fields: [pekerjaanDokumentasi.pekerjaanId],
+      references: [pekerjaan.id],
+    }),
+  })
+);
+
+export const pekerjaanDokumenKelengkapanRelations = relations(
+  pekerjaanDokumenKelengkapan,
+  ({ one }) => ({
+    pekerjaan: one(pekerjaan, {
+      fields: [pekerjaanDokumenKelengkapan.pekerjaanId],
       references: [pekerjaan.id],
     }),
   })

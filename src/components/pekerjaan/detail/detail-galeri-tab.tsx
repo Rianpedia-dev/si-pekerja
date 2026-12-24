@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { formatTanggalID, formatTanggalWaktuID } from "@/lib/format";
+import { isDemoFileUrl, withDownloadParam } from "@/lib/upload-client";
 import type { PekerjaanGambar } from "@/types/domain";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -32,13 +33,19 @@ export function DetailGaleriTab({
   );
 
   const handleDownloadImage = React.useCallback(async (img: PekerjaanGambar) => {
-    const downloadName = img.fileName?.trim() || `dokumentasi-${img.id}`;
+    if (isDemoFileUrl(img.fileUrl)) {
+      toast.info(
+        "Ini gambar contoh (data demo). Unggah gambar asli untuk mengunduh."
+      );
+      return;
+    }
+    const downloadName = img.fileName?.trim() || `foto-pekerjaan-${img.id}`;
     try {
       let blobUrl: string | null = null;
-      let href = img.fileUrl;
+      let href = withDownloadParam(img.fileUrl, downloadName);
 
       if (img.fileUrl.startsWith("data:") || img.fileUrl.startsWith("/")) {
-        const res = await fetch(img.fileUrl);
+        const res = await fetch(href);
         if (!res.ok) throw new Error("Gagal mengambil file gambar.");
         const blob = await res.blob();
         blobUrl = URL.createObjectURL(blob);
@@ -48,10 +55,6 @@ export function DetailGaleriTab({
       const link = document.createElement("a");
       link.href = href;
       link.download = downloadName;
-      if (!blobUrl) {
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-      }
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -59,7 +62,7 @@ export function DetailGaleriTab({
       if (blobUrl) {
         setTimeout(() => URL.revokeObjectURL(blobUrl!), 1000);
       }
-      toast.success("Mengunduh gambar dokumentasi…");
+      toast.success("Mengunduh gambar pekerjaan…");
     } catch {
       toast.error("Gagal mengunduh gambar.");
     }
@@ -69,7 +72,7 @@ export function DetailGaleriTab({
     return (
       <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border py-12 text-muted-foreground">
         <ImageIcon className="size-8 opacity-60" />
-        <p className="text-xs">Belum ada gambar dokumentasi lapangan.</p>
+        <p className="text-xs">Belum ada gambar lapangan.</p>
       </div>
     );
   }
@@ -82,28 +85,49 @@ export function DetailGaleriTab({
           gambar.length >= 3 && "xl:grid-cols-3"
         )}
       >
-        {gambar.map((img) => (
+        {gambar.map((img) => {
+          const isDemo = isDemoFileUrl(img.fileUrl);
+          return (
           <div
             key={img.id}
             className="group overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/50"
           >
             <button
               type="button"
-              onClick={() => setLightboxImg(img)}
+              onClick={() => {
+                if (isDemo) {
+                  toast.info(
+                    "Ini gambar contoh (data demo). Unggah gambar asli untuk memperbesar."
+                  );
+                  return;
+                }
+                setLightboxImg(img);
+              }}
               aria-label="Perbesar gambar"
               className="relative block aspect-[16/10] w-full cursor-pointer overflow-hidden bg-muted"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={img.fileUrl}
-                alt={img.caption || img.fileName}
-                loading="lazy"
-                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-              />
-              <span className="pointer-events-none absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-background/85 px-2 py-1 text-[10px] font-medium text-foreground opacity-0 shadow-sm backdrop-blur-sm transition-opacity group-hover:opacity-100">
-                <ZoomIn className="size-3" />
-                Perbesar
-              </span>
+              {isDemo ? (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted-foreground">
+                  <ImageIcon className="size-7 opacity-60" />
+                  <span className="px-2 text-[11px] font-medium">
+                    Contoh Gambar (Demo)
+                  </span>
+                </div>
+              ) : (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={img.fileUrl}
+                    alt={img.caption || img.fileName}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                  <span className="pointer-events-none absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-background/85 px-2 py-1 text-[10px] font-medium text-foreground opacity-0 shadow-sm backdrop-blur-sm transition-opacity group-hover:opacity-100">
+                    <ZoomIn className="size-3" />
+                    Perbesar
+                  </span>
+                </>
+              )}
             </button>
             <div className="flex items-center justify-between gap-2 p-3">
               <div className="min-w-0 space-y-0.5">
@@ -135,7 +159,8 @@ export function DetailGaleriTab({
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <Dialog
@@ -146,7 +171,7 @@ export function DetailGaleriTab({
           <DialogHeader className="flex-row items-start justify-between gap-2 space-y-0 px-2 pt-1.5 pr-9 pb-1">
             <div className="min-w-0 space-y-0.5">
               <DialogTitle className="truncate text-sm">
-                {lightboxImg?.caption || lightboxImg?.fileName || "Dokumentasi Foto"}
+                {lightboxImg?.caption || lightboxImg?.fileName || "Foto Pekerjaan"}
               </DialogTitle>
               <DialogDescription className="text-xs">
                 Diunggah {formatTanggalWaktuID(lightboxImg?.createdAt)}

@@ -4,6 +4,7 @@ import { db } from "@/db";
 import {
   instansi,
   pekerjaan,
+  pekerjaanDokumenKelengkapan,
   pekerjaanDokumentasi,
   pekerjaanGambar,
   pengaturan,
@@ -110,7 +111,6 @@ export async function fetchPublicMonitoringData(): Promise<PublicMonitoringData>
         nomorSpk: pekerjaan.nomorSpk,
         jaminanPelaksanaanFileUrl: pekerjaan.jaminanPelaksanaanFileUrl,
         jaminanPemeliharaanFileUrl: pekerjaan.jaminanPemeliharaanFileUrl,
-        bpjsFileUrl: pekerjaan.bpjsFileUrl,
         noSpm: pekerjaan.noSpm,
         noSp2d: pekerjaan.noSp2d,
         bpjsKetenagakerjaanFileUrl: pekerjaan.bpjsKetenagakerjaanFileUrl,
@@ -130,7 +130,7 @@ export async function fetchPublicMonitoringData(): Promise<PublicMonitoringData>
       .orderBy(desc(pekerjaan.updatedAt)),
   ]);
 
-  const [gambarRows, dokumentasiRows] = await Promise.all([
+  const [gambarRows, dokumentasiRows, kelengkapanRows] = await Promise.all([
     db
       .select({
         pekerjaanId: pekerjaanGambar.pekerjaanId,
@@ -153,11 +153,28 @@ export async function fetchPublicMonitoringData(): Promise<PublicMonitoringData>
       .from(pekerjaanDokumentasi)
       .innerJoin(pekerjaan, eq(pekerjaanDokumentasi.pekerjaanId, pekerjaan.id))
       .where(isNull(pekerjaan.deletedAt)),
+    db
+      .select({
+        pekerjaanId: pekerjaanDokumenKelengkapan.pekerjaanId,
+        jenis: pekerjaanDokumenKelengkapan.jenis,
+      })
+      .from(pekerjaanDokumenKelengkapan)
+      .innerJoin(
+        pekerjaan,
+        eq(pekerjaanDokumenKelengkapan.pekerjaanId, pekerjaan.id)
+      )
+      .where(isNull(pekerjaan.deletedAt)),
   ]);
 
   const hasDokumentasiByPkj = new Set(
     dokumentasiRows.map((d) => d.pekerjaanId)
   );
+  const kelengkapanByPkj = new Map<string, Set<string>>();
+  for (const row of kelengkapanRows) {
+    const set = kelengkapanByPkj.get(row.pekerjaanId) ?? new Set<string>();
+    set.add(row.jenis);
+    kelengkapanByPkj.set(row.pekerjaanId, set);
+  }
 
   const thumbnailByPekerjaan = new Map<string, string>();
   for (const gambar of gambarRows) {
@@ -168,33 +185,39 @@ export async function fetchPublicMonitoringData(): Promise<PublicMonitoringData>
     }
   }
 
-  const mappedPekerjaan: PublicPekerjaan[] = pekerjaanRows.map((p) => ({
-    id: p.id,
-    kategori: p.kategori,
-    nomer: p.nomer,
-    namaPekerjaan: p.namaPekerjaan,
-    instansiId: p.instansiId,
-    perusahaanId: p.perusahaanId,
-    nomorSpk: p.nomorSpk ?? null,
-    hasJaminanPelaksanaan: Boolean(p.jaminanPelaksanaanFileUrl),
-    hasJaminanPemeliharaan: Boolean(p.jaminanPemeliharaanFileUrl),
-    hasBpjs: Boolean(p.bpjsFileUrl),
-    noSpm: p.noSpm ?? null,
-    noSp2d: p.noSp2d ?? null,
-    hasBpjsKetenagakerjaan: Boolean(p.bpjsKetenagakerjaanFileUrl),
-    rabNominal: toFiniteNumber(p.rabNominal),
-    nilaiKontrak: toFiniteNumber(p.nilaiKontrak),
-    masaMulai: p.masaMulai,
-    masaSelesai: p.masaSelesai,
-    bobotProgres: toFiniteNumber(p.bobotProgres),
-    status: p.status,
-    hasRab: Boolean(p.rabFileUrl),
-    hasDokumentasi:
-      Boolean(p.dokumentasiFileUrl) || hasDokumentasiByPkj.has(p.id),
-    thumbnailUrl: thumbnailByPekerjaan.get(p.id) ?? null,
-    createdAt: toIsoString(p.createdAt),
-    updatedAt: toIsoString(p.updatedAt),
-  }));
+  const mappedPekerjaan: PublicPekerjaan[] = pekerjaanRows.map((p) => {
+    const kel = kelengkapanByPkj.get(p.id);
+    return {
+      id: p.id,
+      kategori: p.kategori,
+      nomer: p.nomer,
+      namaPekerjaan: p.namaPekerjaan,
+      instansiId: p.instansiId,
+      perusahaanId: p.perusahaanId,
+      nomorSpk: p.nomorSpk ?? null,
+      hasJaminanPelaksanaan: Boolean(p.jaminanPelaksanaanFileUrl),
+      hasJaminanPemeliharaan: Boolean(p.jaminanPemeliharaanFileUrl),
+      noSpm: p.noSpm ?? null,
+      noSp2d: p.noSp2d ?? null,
+      hasBpjsKetenagakerjaan: Boolean(p.bpjsKetenagakerjaanFileUrl),
+      hasLaporan: Boolean(kel?.has("LAPORAN")),
+      hasShopDrawing: Boolean(kel?.has("SHOP_DRAWING")),
+      hasAsBuiltDrawing: Boolean(kel?.has("AS_BUILT_DRAWING")),
+      hasCco: Boolean(kel?.has("CCO")),
+      rabNominal: toFiniteNumber(p.rabNominal),
+      nilaiKontrak: toFiniteNumber(p.nilaiKontrak),
+      masaMulai: p.masaMulai,
+      masaSelesai: p.masaSelesai,
+      bobotProgres: toFiniteNumber(p.bobotProgres),
+      status: p.status,
+      hasRab: Boolean(p.rabFileUrl),
+      hasDokumentasi:
+        Boolean(p.dokumentasiFileUrl) || hasDokumentasiByPkj.has(p.id),
+      thumbnailUrl: thumbnailByPekerjaan.get(p.id) ?? null,
+      createdAt: toIsoString(p.createdAt),
+      updatedAt: toIsoString(p.updatedAt),
+    };
+  });
 
   const lastUpdatedAt = mappedPekerjaan.reduce<string | null>(
     (latest, item) => (!latest || item.updatedAt > latest ? item.updatedAt : latest),

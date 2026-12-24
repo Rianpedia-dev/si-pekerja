@@ -7,7 +7,7 @@ import {
 } from "@/lib/file-serving";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
   const session = await getServerSession();
@@ -40,13 +40,31 @@ export async function GET(
       return NextResponse.json({ error: "File not found" }, { status: 404 });
     }
 
+    const contentType = file.contentType || fallbackMime;
+    const isKelengkapan = segments[0] === "kelengkapan";
+    const forceDownload = request.nextUrl.searchParams.get("download") === "1";
+    const headers: Record<string, string> = {
+      "Content-Type": contentType,
+      "Content-Length": String(file.data.byteLength),
+      "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (
+      forceDownload ||
+      (isKelengkapan &&
+        !contentType.startsWith("image/") &&
+        contentType !== "application/pdf")
+    ) {
+      const requestedName = request.nextUrl.searchParams.get("name")?.trim();
+      const rawName = requestedName || segments[segments.length - 1];
+      const safeName = rawName.replace(/[^a-zA-Z0-9._ -]/g, "_").trim() || "file";
+      headers["Content-Disposition"] =
+        `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+    }
+
     return new NextResponse(new Uint8Array(file.data), {
       status: 200,
-      headers: {
-        "Content-Type": file.contentType || fallbackMime,
-        "Content-Length": String(file.data.byteLength),
-        "Cache-Control": "private, max-age=3600",
-      },
+      headers,
     });
   } catch (err) {
     console.error("[Files]", err);

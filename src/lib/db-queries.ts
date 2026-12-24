@@ -5,7 +5,9 @@ import { user as authUser } from "@/db/auth-schema";
 import {
   instansi,
   notifikasiMasa,
+  notifikasiPengajuan,
   pekerjaan,
+  pekerjaanDokumenKelengkapan,
   pekerjaanDokumentasi,
   pekerjaanGambar,
   pekerjaanRiwayat,
@@ -17,9 +19,12 @@ import { computeDeadlineInfo, isNotifLevel } from "@/lib/deadline";
 import { normalizeUserRole } from "@/lib/permissions";
 import type {
   DemoDatabase,
+  DokumenKelengkapanJenis,
   Instansi,
   NotifikasiMasa,
+  NotifikasiPengajuan,
   Pekerjaan,
+  PekerjaanDokumenKelengkapan,
   PekerjaanDokumentasi,
   PekerjaanGambar,
   PekerjaanRiwayat,
@@ -123,75 +128,97 @@ export async function fetchAuthorizedDatabaseSnapshot(
     db.select().from(perusahaan).orderBy(asc(perusahaan.nama)),
   ]);
 
-  const [pekerjaanRows, gambarRows, dokumentasiRows] = await Promise.all([
-    isAdmin
-      ? db
-          .select()
-          .from(pekerjaan)
-          .where(isNull(pekerjaan.deletedAt))
-          .orderBy(desc(pekerjaan.updatedAt))
-      : db
-          .select()
-          .from(pekerjaan)
-          .where(
-            and(
-              isNull(pekerjaan.deletedAt),
-              eq(pekerjaan.createdBy, currentUser.id)
+  const [pekerjaanRows, gambarRows, dokumentasiRows, kelengkapanRows] =
+    await Promise.all([
+      isAdmin
+        ? db
+            .select()
+            .from(pekerjaan)
+            .where(isNull(pekerjaan.deletedAt))
+            .orderBy(desc(pekerjaan.updatedAt))
+        : db
+            .select()
+            .from(pekerjaan)
+            .where(
+              and(
+                isNull(pekerjaan.deletedAt),
+                eq(pekerjaan.createdBy, currentUser.id)
+              )
             )
-          )
-          .orderBy(desc(pekerjaan.updatedAt)),
-    db
-      .select()
-      .from(pekerjaanGambar)
-      .orderBy(asc(pekerjaanGambar.urutan), asc(pekerjaanGambar.createdAt)),
-    db
-      .select()
-      .from(pekerjaanDokumentasi)
-      .orderBy(
-        asc(pekerjaanDokumentasi.urutan),
-        asc(pekerjaanDokumentasi.createdAt)
-      ),
-  ]);
+            .orderBy(desc(pekerjaan.updatedAt)),
+      db
+        .select()
+        .from(pekerjaanGambar)
+        .orderBy(asc(pekerjaanGambar.urutan), asc(pekerjaanGambar.createdAt)),
+      db
+        .select()
+        .from(pekerjaanDokumentasi)
+        .orderBy(
+          asc(pekerjaanDokumentasi.urutan),
+          asc(pekerjaanDokumentasi.createdAt)
+        ),
+      db
+        .select()
+        .from(pekerjaanDokumenKelengkapan)
+        .orderBy(
+          asc(pekerjaanDokumenKelengkapan.urutan),
+          asc(pekerjaanDokumenKelengkapan.createdAt)
+        ),
+    ]);
 
-  const [riwayatRows, notifRows, userRows, pengajuanRows] = await Promise.all([
-    db
-      .select()
-      .from(pekerjaanRiwayat)
-      .orderBy(desc(pekerjaanRiwayat.createdAt)),
-    db
-      .select()
-      .from(notifikasiMasa)
-      .orderBy(asc(notifikasiMasa.isRead), desc(notifikasiMasa.createdAt)),
-    isAdmin
-      ? db
-          .select({
-            id: authUser.id,
-            name: authUser.name,
-            email: authUser.email,
-            role: authUser.role,
-            banned: authUser.banned,
-            createdAt: authUser.createdAt,
-          })
-          .from(authUser)
-          .orderBy(desc(authUser.createdAt))
-      : db
-          .select({
-            id: authUser.id,
-            name: authUser.name,
-            email: authUser.email,
-            role: authUser.role,
-            banned: authUser.banned,
-            createdAt: authUser.createdAt,
-          })
-          .from(authUser),
-    isAdmin
-      ? db.select().from(pengajuanPerubahan).orderBy(desc(pengajuanPerubahan.createdAt))
-      : db
-          .select()
-          .from(pengajuanPerubahan)
-          .where(eq(pengajuanPerubahan.diajukanOleh, currentUser.id))
-          .orderBy(desc(pengajuanPerubahan.createdAt)),
-  ]);
+  const [riwayatRows, notifRows, notifPengajuanRows, userRows, pengajuanRows] =
+    await Promise.all([
+      db
+        .select()
+        .from(pekerjaanRiwayat)
+        .orderBy(desc(pekerjaanRiwayat.createdAt)),
+      db
+        .select()
+        .from(notifikasiMasa)
+        .orderBy(asc(notifikasiMasa.isRead), desc(notifikasiMasa.createdAt)),
+      db
+        .select()
+        .from(notifikasiPengajuan)
+        .where(eq(notifikasiPengajuan.penerimaUserId, currentUser.id))
+        .orderBy(
+          asc(notifikasiPengajuan.isRead),
+          desc(notifikasiPengajuan.createdAt)
+        ),
+      isAdmin
+        ? db
+            .select({
+              id: authUser.id,
+              name: authUser.name,
+              username: authUser.username,
+              email: authUser.email,
+              role: authUser.role,
+              banned: authUser.banned,
+              createdAt: authUser.createdAt,
+            })
+            .from(authUser)
+            .orderBy(desc(authUser.createdAt))
+        : db
+            .select({
+              id: authUser.id,
+              name: authUser.name,
+              username: authUser.username,
+              email: authUser.email,
+              role: authUser.role,
+              banned: authUser.banned,
+              createdAt: authUser.createdAt,
+            })
+            .from(authUser),
+      isAdmin
+        ? db
+            .select()
+            .from(pengajuanPerubahan)
+            .orderBy(desc(pengajuanPerubahan.createdAt))
+        : db
+            .select()
+            .from(pengajuanPerubahan)
+            .where(eq(pengajuanPerubahan.diajukanOleh, currentUser.id))
+            .orderBy(desc(pengajuanPerubahan.createdAt)),
+    ]);
 
   const allowedPkjIds = new Set(pekerjaanRows.map((p) => p.id));
 
@@ -232,6 +259,25 @@ export async function fetchAuthorizedDatabaseSnapshot(
     dokumentasiByPkj.set(d.pekerjaanId, list);
   }
 
+  const kelengkapanByPkj = new Map<string, PekerjaanDokumenKelengkapan[]>();
+  for (const k of kelengkapanRows) {
+    if (!allowedPkjIds.has(k.pekerjaanId)) continue;
+    const list = kelengkapanByPkj.get(k.pekerjaanId) ?? [];
+    list.push({
+      id: k.id,
+      pekerjaanId: k.pekerjaanId,
+      jenis: k.jenis,
+      fileUrl: k.fileUrl,
+      fileName: k.fileName,
+      mimeType: k.mimeType,
+      fileSize: k.fileSize,
+      urutan: k.urutan,
+      uploadedBy: k.uploadedBy,
+      createdAt: k.createdAt.toISOString(),
+    });
+    kelengkapanByPkj.set(k.pekerjaanId, list);
+  }
+
   const mappedPekerjaan: Pekerjaan[] = pekerjaanRows.map((p) => {
     const dokList = dokumentasiByPkj.get(p.id) ?? [];
     const effectiveDok: PekerjaanDokumentasi[] =
@@ -267,9 +313,6 @@ export async function fetchAuthorizedDatabaseSnapshot(
       jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
       jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
       jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
-      bpjs: p.bpjs ?? null,
-      bpjsFileName: p.bpjsFileName ?? null,
-      bpjsFileUrl: p.bpjsFileUrl ?? null,
       noSpm: p.noSpm ?? null,
       noSp2d: p.noSp2d ?? null,
       bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
@@ -288,6 +331,7 @@ export async function fetchAuthorizedDatabaseSnapshot(
       keterangan: p.keterangan,
       gambar: gambarByPkj.get(p.id) ?? [],
       dokumentasi: effectiveDok,
+      dokumenKelengkapan: kelengkapanByPkj.get(p.id) ?? [],
       createdBy: p.createdBy,
       updatedBy: p.updatedBy,
       createdAt: p.createdAt.toISOString(),
@@ -342,7 +386,8 @@ export async function fetchAuthorizedDatabaseSnapshot(
   const mappedUsers: UserAccount[] = userRows.map((u) => ({
     id: u.id,
     name: u.name,
-    // Operator hanya butuh nama pemilik/pengubah, jangan ekspos email user lain
+    // Operator hanya butuh nama pemilik/pengubah, jangan ekspos username/email user lain
+    username: isAdmin || u.id === currentUser.id ? (u.username ?? "") : "",
     email: isAdmin || u.id === currentUser.id ? u.email : "",
     role: normalizeUserRole(u.role),
     banned: Boolean(u.banned),
@@ -362,10 +407,29 @@ export async function fetchAuthorizedDatabaseSnapshot(
     baseUpdatedAt: row.baseUpdatedAt.toISOString(),
     ditinjauOleh: row.ditinjauOleh,
     catatanAdmin: row.catatanAdmin ?? "",
+    catatanRevisiField: row.catatanRevisiField ?? {},
+    dieditOlehAdmin: Boolean(row.dieditOlehAdmin),
+    adminEditedAt: row.adminEditedAt ? row.adminEditedAt.toISOString() : null,
+    adminEditedBy: row.adminEditedBy ?? null,
     ditinjauAt: row.ditinjauAt ? row.ditinjauAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }));
+
+  const mappedNotifPengajuan: NotifikasiPengajuan[] = notifPengajuanRows.map(
+    (n) => ({
+      id: n.id,
+      pengajuanId: n.pengajuanId,
+      pekerjaanId: n.pekerjaanId,
+      penerimaUserId: n.penerimaUserId,
+      event: n.event,
+      judul: n.judul,
+      pesan: n.pesan,
+      isRead: n.isRead,
+      readAt: n.readAt ? n.readAt.toISOString() : null,
+      createdAt: n.createdAt.toISOString(),
+    })
+  );
 
   return {
     users: mappedUsers,
@@ -374,6 +438,7 @@ export async function fetchAuthorizedDatabaseSnapshot(
     pekerjaan: mappedPekerjaan,
     riwayat: mappedRiwayat,
     notifikasi: mappedNotif,
+    notifikasiPengajuan: mappedNotifPengajuan,
     pengajuan: mappedPengajuan,
     pengaturan: settings,
   };
@@ -392,7 +457,7 @@ export async function queryFilteredPekerjaanForExport(params: {
   excludeDraft?: boolean;
 }) {
   const settings = await getPengaturanSistem();
-  const [rows, instansiRows, perusahaanRows, gambarRows, dokumentasiRows] =
+  const [rows, instansiRows, perusahaanRows, gambarRows, dokumentasiRows, kelengkapanRows] =
     await Promise.all([
       params.isAdmin
         ? db
@@ -418,6 +483,12 @@ export async function queryFilteredPekerjaanForExport(params: {
       db
         .select({ pekerjaanId: pekerjaanDokumentasi.pekerjaanId })
         .from(pekerjaanDokumentasi),
+      db
+        .select({
+          pekerjaanId: pekerjaanDokumenKelengkapan.pekerjaanId,
+          jenis: pekerjaanDokumenKelengkapan.jenis,
+        })
+        .from(pekerjaanDokumenKelengkapan),
     ]);
 
   const instansiMap = new Map(instansiRows.map((i) => [i.id, i.nama]));
@@ -436,6 +507,12 @@ export async function queryFilteredPekerjaanForExport(params: {
       (dokumentasiCountMap.get(d.pekerjaanId) ?? 0) + 1
     );
   }
+  const kelengkapanSetByPkj = new Map<string, Set<DokumenKelengkapanJenis>>();
+  for (const k of kelengkapanRows) {
+    const set = kelengkapanSetByPkj.get(k.pekerjaanId) ?? new Set();
+    set.add(k.jenis);
+    kelengkapanSetByPkj.set(k.pekerjaanId, set);
+  }
 
   const q = params.search?.trim().toLowerCase() ?? "";
 
@@ -449,6 +526,7 @@ export async function queryFilteredPekerjaanForExport(params: {
         bobot,
         settings
       );
+      const kelSet = kelengkapanSetByPkj.get(p.id);
       return {
         id: p.id,
         kategori: p.kategori,
@@ -459,20 +537,21 @@ export async function queryFilteredPekerjaanForExport(params: {
         perusahaanId: p.perusahaanId,
         perusahaanNama: perusahaanMap.get(p.perusahaanId) ?? "-",
         nomorSpk: p.nomorSpk ?? null,
-      jaminanPelaksanaan: p.jaminanPelaksanaan ?? null,
-      jaminanPelaksanaanFileName: p.jaminanPelaksanaanFileName ?? null,
-      jaminanPelaksanaanFileUrl: p.jaminanPelaksanaanFileUrl ?? null,
-      jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
-      jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
-      jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
-      bpjs: p.bpjs ?? null,
-      bpjsFileName: p.bpjsFileName ?? null,
-      bpjsFileUrl: p.bpjsFileUrl ?? null,
-      noSpm: p.noSpm ?? null,
-      noSp2d: p.noSp2d ?? null,
-      bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
-      bpjsKetenagakerjaanFileName: p.bpjsKetenagakerjaanFileName ?? null,
-      bpjsKetenagakerjaanFileUrl: p.bpjsKetenagakerjaanFileUrl ?? null,
+        jaminanPelaksanaan: p.jaminanPelaksanaan ?? null,
+        jaminanPelaksanaanFileName: p.jaminanPelaksanaanFileName ?? null,
+        jaminanPelaksanaanFileUrl: p.jaminanPelaksanaanFileUrl ?? null,
+        jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
+        jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
+        jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
+        noSpm: p.noSpm ?? null,
+        noSp2d: p.noSp2d ?? null,
+        bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
+        bpjsKetenagakerjaanFileName: p.bpjsKetenagakerjaanFileName ?? null,
+        bpjsKetenagakerjaanFileUrl: p.bpjsKetenagakerjaanFileUrl ?? null,
+        hasLaporan: Boolean(kelSet?.has("LAPORAN")),
+        hasShopDrawing: Boolean(kelSet?.has("SHOP_DRAWING")),
+        hasAsBuiltDrawing: Boolean(kelSet?.has("AS_BUILT_DRAWING")),
+        hasCco: Boolean(kelSet?.has("CCO")),
         gambarCount: gambarCountMap.get(p.id) ?? 0,
         dokumentasiCount:
           (dokumentasiCountMap.get(p.id) ?? 0) > 0
@@ -560,7 +639,6 @@ export async function queryFilteredPekerjaanForExport(params: {
           item.nomorSpk ?? "",
           item.jaminanPelaksanaanFileName ?? "",
           item.jaminanPemeliharaanFileName ?? "",
-          item.bpjsFileName ?? "",
           item.noSpm ?? "",
           item.noSp2d ?? "",
           item.bpjsKetenagakerjaanFileName ?? "",

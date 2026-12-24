@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ImageIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -12,7 +13,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { toast } from "sonner";
 import type { PekerjaanDiff } from "@/lib/diff-pekerjaan";
+import { isDemoFileUrl } from "@/lib/upload-client";
 import type { PengajuanFieldDiff } from "@/types/domain";
 import { cn } from "@/lib/utils";
 
@@ -150,14 +153,14 @@ export function PengajuanDiffView({ diff }: { diff: PekerjaanDiff }) {
       )}
       {diff.dokumentasi.added.length > 0 && (
         <DokumentasiStrip
-          title="+ Dokumentasi Ditambahkan"
+          title="+ Foto Pekerjaan Ditambahkan"
           tone="add"
           items={diff.dokumentasi.added}
         />
       )}
       {diff.dokumentasi.removed.length > 0 && (
         <DokumentasiStrip
-          title="- Dokumentasi Dihapus"
+          title="- Foto Pekerjaan Dihapus"
           tone="remove"
           items={diff.dokumentasi.removed}
         />
@@ -196,25 +199,49 @@ function GambarStrip({
       <CardHeader>
         <CardTitle className="text-sm font-semibold">{title}</CardTitle>
       </CardHeader>
-      <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {items.map((item) => (
-          <a
-            key={item.fileUrl}
-            href={item.fileUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="overflow-hidden rounded-lg border"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={item.fileUrl} alt={item.fileName} className="aspect-video w-full object-cover" />
-            <div className="space-y-0.5 p-2">
-              <p className="truncate text-xs font-medium">{item.fileName}</p>
-              {item.caption && (
-                <p className="line-clamp-2 text-[11px] text-muted-foreground">{item.caption}</p>
+      <CardContent className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">
+        {items.map((item) => {
+          const isDemo = isDemoFileUrl(item.fileUrl);
+          return (
+            <a
+              key={item.fileUrl}
+              href={isDemo ? "#" : item.fileUrl}
+              target={isDemo ? undefined : "_blank"}
+              rel={isDemo ? undefined : "noopener noreferrer"}
+              onClick={(e) => {
+                if (isDemo) {
+                  e.preventDefault();
+                  toast.info(
+                    "Ini gambar contoh (data demo). Unggah gambar asli untuk melihat."
+                  );
+                }
+              }}
+              className="overflow-hidden rounded-lg border"
+            >
+              {isDemo ? (
+                <div className="flex aspect-video w-full flex-col items-center justify-center gap-1 bg-muted text-muted-foreground">
+                  <ImageIcon className="size-5 opacity-60" />
+                  <span className="text-[10px]">Contoh (Demo)</span>
+                </div>
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={item.fileUrl}
+                  alt={item.fileName}
+                  className="aspect-video w-full object-cover"
+                />
               )}
-            </div>
-          </a>
-        ))}
+              <div className="space-y-0.5 p-2">
+                <p className="truncate text-xs font-medium">{item.fileName}</p>
+                {item.caption && (
+                  <p className="line-clamp-2 text-[11px] text-muted-foreground">
+                    {item.caption}
+                  </p>
+                )}
+              </div>
+            </a>
+          );
+        })}
       </CardContent>
     </Card>
   );
@@ -235,17 +262,28 @@ function DokumentasiStrip({
         <CardTitle className="text-sm font-semibold">{title}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-2">
-        {items.map((item) => (
-          <a
-            key={item.fileUrl}
-            href={item.fileUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block truncate rounded-md border px-3 py-2 text-xs font-medium hover:underline"
-          >
-            {item.fileName}
-          </a>
-        ))}
+        {items.map((item) => {
+          const isDemo = isDemoFileUrl(item.fileUrl);
+          return (
+            <a
+              key={item.fileUrl}
+              href={isDemo ? "#" : item.fileUrl}
+              target={isDemo ? undefined : "_blank"}
+              rel={isDemo ? undefined : "noopener noreferrer"}
+              onClick={(e) => {
+                if (isDemo) {
+                  e.preventDefault();
+                  toast.info(
+                    "Ini file contoh (data demo). Unggah file asli untuk melihat."
+                  );
+                }
+              }}
+              className="block truncate rounded-md border px-3 py-2 text-xs font-medium hover:underline"
+            >
+              {item.fileName}
+            </a>
+          );
+        })}
       </CardContent>
     </Card>
   );

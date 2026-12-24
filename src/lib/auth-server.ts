@@ -19,6 +19,7 @@ export async function getServerSession(): Promise<SessionContext | null> {
   const u = res.user as {
     id: string;
     name: string;
+    username?: string | null;
     email: string;
     role?: string | null;
     banned?: boolean | null;
@@ -34,6 +35,7 @@ export async function getServerSession(): Promise<SessionContext | null> {
     user: {
       id: u.id,
       name: u.name,
+      username: u.username ?? "",
       email: u.email,
       role,
       banned: Boolean(u.banned),

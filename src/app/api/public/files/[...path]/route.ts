@@ -11,7 +11,7 @@ import {
 } from "@/lib/file-serving";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ path: string[] }> }
 ) {
   const session = await getServerSession();
@@ -63,13 +63,23 @@ export async function GET(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
+    const forceDownload = request.nextUrl.searchParams.get("download") === "1";
+    const headers: Record<string, string> = {
+      "Content-Type": file.contentType || mimeType,
+      "Content-Length": String(file.data.byteLength),
+      "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (forceDownload) {
+      const requestedName = request.nextUrl.searchParams.get("name")?.trim();
+      const rawName = requestedName || segments[segments.length - 1];
+      const safeName = rawName.replace(/[^a-zA-Z0-9._ -]/g, "_").trim() || "image";
+      headers["Content-Disposition"] =
+        `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+    }
     return new NextResponse(new Uint8Array(file.data), {
       status: 200,
-      headers: {
-        "Content-Type": file.contentType || mimeType,
-        "Content-Length": String(file.data.byteLength),
-        "Cache-Control": "private, max-age=3600",
-      },
+      headers,
     });
   } catch (err) {
     console.error("[PublicFiles]", err);

@@ -49,7 +49,7 @@ describe("Better Auth RBAC roles", () => {
     expect(operatorRole.authorize({ pengaturan: ["manage"] }).success).toBe(false);
   });
 
-  it("grants admin full permissions across pekerjaan, monitoring, laporan, notifikasi, and pengaturan", () => {
+  it("grants admin full permissions across app resources and Better Auth user/session management", () => {
     expect(
       adminRole.authorize({
         pekerjaan: ["create", "read", "read_all", "update", "update_all", "delete"],
@@ -57,7 +57,12 @@ describe("Better Auth RBAC roles", () => {
         laporan: ["export_excel", "export_pdf"],
         notifikasi: ["read", "manage"],
         pengaturan: ["manage"],
+        user: ["create", "list", "set-role", "ban", "set-password", "update", "delete"],
+        session: ["list", "revoke", "delete"],
       }).success
     ).toBe(true);
+
+    expect(operatorRole.authorize({ user: ["ban"] }).success).toBe(false);
+    expect(observerRole.authorize({ user: ["set-password"] }).success).toBe(false);
   });
 });

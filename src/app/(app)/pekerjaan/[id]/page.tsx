@@ -22,7 +22,6 @@ import {
   Wallet,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,7 +59,6 @@ import {
   formatRupiah,
   formatTanggalID,
   formatTanggalWaktuID,
-  getInitials,
   STATUS_META,
 } from "@/lib/format";
 import { toast } from "sonner";
@@ -119,7 +117,9 @@ export default function PekerjaanDetailPage() {
   const canDownloadImage = isAdmin || isOwner || currentUser?.role === "observer";
 
   const pendingPengajuan = (db.pengajuan ?? []).find(
-    (item) => item.pekerjaanId === pekerjaan.id && item.status === "MENUNGGU"
+    (item) =>
+      item.pekerjaanId === pekerjaan.id &&
+      (item.status === "MENUNGGU" || item.status === "PERLU_REVISI")
   );
   const lastRejected = [...(db.pengajuan ?? [])]
     .filter(
@@ -142,16 +142,22 @@ export default function PekerjaanDetailPage() {
       ? (pekerjaan.nilaiKontrak / pekerjaan.rabNominal) * 100
       : 0;
 
-  // Hitung kelengkapan 6 slot dokumen + gambar lapangan
+  // Hitung kelengkapan 5 slot dokumen utama + 4 dokumen kelengkapan + gambar lapangan
+  const kelengkapanList = pekerjaan.dokumenKelengkapan ?? [];
+  const kelengkapanSubCount = (
+    ["LAPORAN", "SHOP_DRAWING", "AS_BUILT_DRAWING", "CCO"] as const
+  ).filter((jenis) => kelengkapanList.some((item) => item.jenis === jenis)).length;
   const docChecklistCount =
     (pekerjaan.rabFileUrl ? 1 : 0) +
     (pekerjaan.jaminanPelaksanaanFileUrl ? 1 : 0) +
     (pekerjaan.jaminanPemeliharaanFileUrl ? 1 : 0) +
-    (pekerjaan.bpjsFileUrl ? 1 : 0) +
     (pekerjaan.bpjsKetenagakerjaanFileUrl ? 1 : 0) +
-    (dokItems.length > 0 ? 1 : 0);
-  const totalBerkasCount = docChecklistCount + (pekerjaan.gambar.length > 0 ? 1 : 0);
-  const kelengkapanPersen = Math.round((totalBerkasCount / 7) * 100);
+    (dokItems.length > 0 ? 1 : 0) +
+    kelengkapanSubCount;
+  const totalDocsSlots = 9;
+  const totalBerkasCount =
+    docChecklistCount + (pekerjaan.gambar.length > 0 ? 1 : 0);
+  const kelengkapanPersen = Math.round((totalBerkasCount / 10) * 100);
 
   const riwayat = db.riwayat
     .filter((r) => r.pekerjaanId === pekerjaan.id)
@@ -175,8 +181,8 @@ export default function PekerjaanDetailPage() {
       key: `dok-${dok.id}`,
       label:
         dokItems.length > 1
-          ? `Lampiran Dokumentasi #${idx + 1}`
-          : "Lampiran Dokumentasi",
+          ? `Foto Pekerjaan #${idx + 1}`
+          : "Foto Pekerjaan",
       name: dok.fileName,
       url: dok.fileUrl,
       icon: FileText,
@@ -282,7 +288,9 @@ export default function PekerjaanDetailPage() {
           <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
             <Info className="size-4" />
             <AlertTitle className="text-xs font-semibold">
-              Pengajuan perubahan sedang menunggu persetujuan Admin.
+              {pendingPengajuan.status === "PERLU_REVISI"
+                ? "Pengajuan perubahan Anda perlu direvisi sesuai catatan Admin."
+                : "Pengajuan perubahan sedang menunggu persetujuan Admin."}
             </AlertTitle>
             <AlertDescription className="mt-1 flex flex-wrap items-center gap-2 text-xs">
               <Button
@@ -371,11 +379,6 @@ export default function PekerjaanDetailPage() {
                     </span>
                   </span>
                   <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <Avatar size="sm" className="size-5 shrink-0">
-                      <AvatarFallback className="text-[9px] font-semibold">
-                        {getInitials(creatorName)}
-                      </AvatarFallback>
-                    </Avatar>
                     <span className="break-words">
                       Diinput oleh {creatorName} •{" "}
                       {formatTanggalID(pekerjaan.createdAt)}
@@ -505,7 +508,7 @@ export default function PekerjaanDetailPage() {
               >
                 <div className="flex w-full items-baseline justify-between gap-2">
                   <span className="text-sm font-bold tabular-nums sm:text-base xl:text-lg">
-                    {totalBerkasCount} / 7
+                    {totalBerkasCount} / 10
                   </span>
                   <span className="text-[11px] text-muted-foreground tabular-nums">
                     {kelengkapanPersen}%
@@ -513,7 +516,7 @@ export default function PekerjaanDetailPage() {
                 </div>
               </Progress>
               <p className="truncate text-[11px] text-muted-foreground">
-                {docChecklistCount}/6 dokumen • {pekerjaan.gambar.length} foto
+                {docChecklistCount}/{totalDocsSlots} dokumen • {pekerjaan.gambar.length} foto
               </p>
             </CardContent>
           </Card>
@@ -544,7 +547,7 @@ export default function PekerjaanDetailPage() {
                       variant="secondary"
                       className="h-4 px-1 text-[9.5px] tabular-nums sm:px-1.5 sm:text-[10px]"
                     >
-                      {docChecklistCount}/6
+                      {docChecklistCount}/{totalDocsSlots}
                     </Badge>
                   </TabsTrigger>
                   <TabsTrigger
@@ -629,11 +632,6 @@ export default function PekerjaanDetailPage() {
                         Diinput oleh
                       </dt>
                       <dd className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground">
-                        <Avatar size="sm" className="size-6 shrink-0">
-                          <AvatarFallback className="text-[10px] font-semibold">
-                            {getInitials(creatorName)}
-                          </AvatarFallback>
-                        </Avatar>
                         <span className="font-medium">{creatorName}</span>
                         <span className="text-muted-foreground">
                           • {formatTanggalWaktuID(pekerjaan.createdAt)}
@@ -646,11 +644,6 @@ export default function PekerjaanDetailPage() {
                         Terakhir Diperbarui
                       </dt>
                       <dd className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground">
-                        <Avatar size="sm" className="size-6 shrink-0">
-                          <AvatarFallback className="text-[10px] font-semibold">
-                            {getInitials(updaterName)}
-                          </AvatarFallback>
-                        </Avatar>
                         <span className="font-medium">{updaterName}</span>
                         <span className="text-muted-foreground">
                           • {formatTanggalWaktuID(pekerjaan.updatedAt)}
@@ -779,11 +772,7 @@ export default function PekerjaanDetailPage() {
                       return (
                         <li key={r.id} className="flex gap-3">
                           <div className="flex flex-col items-center">
-                            <Avatar size="sm" className="size-7 shrink-0">
-                              <AvatarFallback className="text-[10px] font-semibold">
-                                {getInitials(actor)}
-                              </AvatarFallback>
-                            </Avatar>
+                            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" />
                             {idx < riwayat.length - 1 && (
                               <span className="mt-1.5 w-px flex-1 bg-border" />
                             )}

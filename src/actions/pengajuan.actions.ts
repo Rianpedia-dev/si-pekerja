@@ -1,12 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { db, withTransaction } from "@/db";
 import { user as authUser } from "@/db/auth-schema";
 import {
   instansi,
+  notifikasiPengajuan,
   pekerjaan,
+  pekerjaanDokumenKelengkapan,
   pekerjaanDokumentasi,
   pekerjaanGambar,
   pekerjaanRiwayat,
@@ -17,13 +19,20 @@ import { requireServerSession } from "@/lib/auth-server";
 import { syncDeadlineNotifications } from "@/lib/db-queries";
 import { diffPekerjaan } from "@/lib/diff-pekerjaan";
 import {
+  adminUpdatePengajuanSchema,
   ajukanHapusSchema,
   ajukanUbahSchema,
   batalkanPengajuanSchema,
+  mintaRevisiPengajuanSchema,
+  resubmitRevisiPengajuanSchema,
   setujuiPengajuanSchema,
   tolakPengajuanSchema,
 } from "@/lib/validators/pengajuan";
-import type { PekerjaanInput, PekerjaanStatus } from "@/types/domain";
+import type {
+  NotifPengajuanEvent,
+  PekerjaanInput,
+  PekerjaanStatus,
+} from "@/types/domain";
 
 class PengajuanFlowError extends Error {
   constructor(message: string) {
@@ -35,15 +44,23 @@ class PengajuanFlowError extends Error {
 function isUniqueViolation(error: unknown): boolean {
   let current: unknown = error;
   for (let i = 0; i < 5 && current && typeof current === "object"; i += 1) {
-    if ("code" in current && String((current as { code?: string }).code) === "23505") {
+    if (
+      "code" in current &&
+      String((current as { code?: string }).code) === "23505"
+    ) {
       return true;
     }
-    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+    current =
+      "cause" in current ? (current as { cause?: unknown }).cause : undefined;
   }
   return false;
 }
 
-function revalidatePengajuanSurfaces(pekerjaanId?: string, includePublic = false) {
+function revalidatePengajuanSurfaces(
+  pekerjaanId?: string,
+  pengajuanId?: string,
+  includePublic = false
+) {
   if (includePublic) {
     revalidatePath("/");
     revalidatePath("/data-pekerjaan");
@@ -53,33 +70,91 @@ function revalidatePengajuanSurfaces(pekerjaanId?: string, includePublic = false
   if (pekerjaanId) revalidatePath(`/pekerjaan/${pekerjaanId}`);
   revalidatePath("/notifikasi");
   revalidatePath("/pengajuan");
+  if (pengajuanId) {
+    revalidatePath(`/pengajuan/${pengajuanId}`);
+    revalidatePath(`/pengajuan/${pengajuanId}/edit`);
+    revalidatePath(`/pengajuan/${pengajuanId}/revisi`);
+  }
+}
+
+async function getActiveAdminIds(excludeUserId?: string): Promise<string[]> {
+  try {
+    const admins = await db
+      .select({ id: authUser.id })
+      .from(authUser)
+      .where(and(eq(authUser.role, "admin"), ne(authUser.banned, true)));
+    return admins
+      .map((a) => a.id)
+      .filter((id) => !excludeUserId || id !== excludeUserId);
+  } catch {
+    return [];
+  }
+}
+
+async function notifyPengajuanUsers(params: {
+  pengajuanId: string;
+  pekerjaanId: string;
+  penerimaIds: string[];
+  event: NotifPengajuanEvent;
+  judul: string;
+  pesan: string;
+}) {
+  const uniqueIds = Array.from(new Set(params.penerimaIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+
+  try {
+    await db.insert(notifikasiPengajuan).values(
+      uniqueIds.map((penerimaUserId) => ({
+        pengajuanId: params.pengajuanId,
+        pekerjaanId: params.pekerjaanId,
+        penerimaUserId,
+        event: params.event,
+        judul: params.judul,
+        pesan: params.pesan,
+      }))
+    );
+  } catch (err) {
+    console.error("[NotifikasiPengajuan]", err);
+  }
 }
 
 type JobRow = typeof pekerjaan.$inferSelect;
 type GambarRow = typeof pekerjaanGambar.$inferSelect;
 type DokumentasiRow = typeof pekerjaanDokumentasi.$inferSelect;
+type KelengkapanRow = typeof pekerjaanDokumenKelengkapan.$inferSelect;
 
-function normalizeUsulan(
-  input: Omit<PekerjaanInput, "gambar" | "dokumentasi"> & {
-    gambar?: Array<
-      Partial<PekerjaanInput["gambar"][number]> & {
-        fileUrl: string;
-        fileName: string;
-        mimeType: string;
-        fileSize: number;
-      }
-    >;
-    dokumentasi?: Array<
-      Partial<NonNullable<PekerjaanInput["dokumentasi"]>[number]> & {
-        fileUrl: string;
-        fileName: string;
-        mimeType: string;
-        fileSize: number;
-      }
-    >;
-  },
-  uploadedBy: string
-): PekerjaanInput {
+type RawUsulanInput = Omit<
+  PekerjaanInput,
+  "gambar" | "dokumentasi" | "dokumenKelengkapan"
+> & {
+  gambar?: Array<
+    Partial<PekerjaanInput["gambar"][number]> & {
+      fileUrl: string;
+      fileName: string;
+      mimeType: string;
+      fileSize: number;
+    }
+  >;
+  dokumentasi?: Array<
+    Partial<NonNullable<PekerjaanInput["dokumentasi"]>[number]> & {
+      fileUrl: string;
+      fileName: string;
+      mimeType: string;
+      fileSize: number;
+    }
+  >;
+  dokumenKelengkapan?: Array<
+    Partial<NonNullable<PekerjaanInput["dokumenKelengkapan"]>[number]> & {
+      jenis: NonNullable<PekerjaanInput["dokumenKelengkapan"]>[number]["jenis"];
+      fileUrl: string;
+      fileName: string;
+      mimeType: string;
+      fileSize: number;
+    }
+  >;
+};
+
+function normalizeUsulan(input: RawUsulanInput, uploadedBy: string): PekerjaanInput {
   const normalizedDok = (input.dokumentasi ?? []).map((dok, index) => ({
     id: dok.id || `usulan-dok-${index + 1}`,
     fileUrl: dok.fileUrl,
@@ -92,6 +167,18 @@ function normalizeUsulan(
   }));
   const firstDok = normalizedDok[0] ?? null;
 
+  const normalizedKel = (input.dokumenKelengkapan ?? []).map((k, index) => ({
+    id: k.id || `usulan-kel-${index + 1}`,
+    jenis: k.jenis,
+    fileUrl: k.fileUrl,
+    fileName: k.fileName,
+    mimeType: k.mimeType,
+    fileSize: k.fileSize,
+    urutan: k.urutan ?? index + 1,
+    uploadedBy: k.uploadedBy || uploadedBy,
+    createdAt: k.createdAt || new Date().toISOString(),
+  }));
+
   return {
     ...input,
     nomorSpk: input.nomorSpk?.trim() || null,
@@ -101,9 +188,6 @@ function normalizeUsulan(
     jaminanPemeliharaan: input.jaminanPemeliharaan?.trim() || null,
     jaminanPemeliharaanFileName: input.jaminanPemeliharaanFileName ?? null,
     jaminanPemeliharaanFileUrl: input.jaminanPemeliharaanFileUrl ?? null,
-    bpjs: input.bpjs?.trim() || null,
-    bpjsFileName: input.bpjsFileName ?? null,
-    bpjsFileUrl: input.bpjsFileUrl ?? null,
     noSpm: input.noSpm?.trim() || null,
     noSp2d: input.noSp2d?.trim() || null,
     bpjsKetenagakerjaan: input.bpjsKetenagakerjaan?.trim() || null,
@@ -126,13 +210,15 @@ function normalizeUsulan(
       createdAt: gambar.createdAt || new Date().toISOString(),
     })),
     dokumentasi: normalizedDok,
+    dokumenKelengkapan: normalizedKel,
   };
 }
 
 function snapshotFromRow(
   row: JobRow,
   gambar: GambarRow[],
-  dokumentasi: DokumentasiRow[] = []
+  dokumentasi: DokumentasiRow[] = [],
+  dokumenKelengkapan: KelengkapanRow[] = []
 ): PekerjaanInput {
   const effectiveDok =
     dokumentasi.length > 0
@@ -174,9 +260,6 @@ function snapshotFromRow(
     jaminanPemeliharaan: row.jaminanPemeliharaan ?? null,
     jaminanPemeliharaanFileName: row.jaminanPemeliharaanFileName ?? null,
     jaminanPemeliharaanFileUrl: row.jaminanPemeliharaanFileUrl ?? null,
-    bpjs: row.bpjs ?? null,
-    bpjsFileName: row.bpjsFileName ?? null,
-    bpjsFileUrl: row.bpjsFileUrl ?? null,
     noSpm: row.noSpm ?? null,
     noSp2d: row.noSp2d ?? null,
     bpjsKetenagakerjaan: row.bpjsKetenagakerjaan ?? null,
@@ -205,6 +288,32 @@ function snapshotFromRow(
       createdAt: g.createdAt.toISOString(),
     })),
     dokumentasi: effectiveDok,
+    dokumenKelengkapan: dokumenKelengkapan.map((k) => ({
+      id: k.id,
+      jenis: k.jenis,
+      fileUrl: k.fileUrl,
+      fileName: k.fileName,
+      mimeType: k.mimeType,
+      fileSize: k.fileSize,
+      urutan: k.urutan,
+      uploadedBy: k.uploadedBy,
+      createdAt: k.createdAt.toISOString(),
+    })),
+  };
+}
+
+async function computeDiffLookups() {
+  const [instansiRows, perusahaanRows] = await Promise.all([
+    db.select({ id: instansi.id, nama: instansi.nama }).from(instansi),
+    db.select({ id: perusahaan.id, nama: perusahaan.nama }).from(perusahaan),
+  ]);
+  const instansiName = new Map(instansiRows.map((row) => [row.id, row.nama]));
+  const perusahaanName = new Map(
+    perusahaanRows.map((row) => [row.id, row.nama])
+  );
+  return {
+    instansiName: (id: string) => instansiName.get(id) ?? id,
+    perusahaanName: (id: string) => perusahaanName.get(id) ?? id,
   };
 }
 
@@ -221,7 +330,8 @@ async function loadOwnedJob(pekerjaanId: string, userId: string) {
   if (existing.createdBy !== userId) {
     return {
       ok: false as const,
-      error: "Hanya pemilik data yang dapat mengajukan perubahan atau penghapusan.",
+      error:
+        "Hanya pemilik data yang dapat mengajukan perubahan atau penghapusan.",
     };
   }
 
@@ -237,13 +347,19 @@ async function loadOwnedJob(pekerjaanId: string, userId: string) {
     .where(eq(pekerjaanDokumentasi.pekerjaanId, pekerjaanId))
     .orderBy(pekerjaanDokumentasi.urutan);
 
+  const dokumenKelengkapan = await db
+    .select()
+    .from(pekerjaanDokumenKelengkapan)
+    .where(eq(pekerjaanDokumenKelengkapan.pekerjaanId, pekerjaanId))
+    .orderBy(pekerjaanDokumenKelengkapan.urutan);
+
   const [pending] = await db
     .select({ id: pengajuanPerubahan.id })
     .from(pengajuanPerubahan)
     .where(
       and(
         eq(pengajuanPerubahan.pekerjaanId, pekerjaanId),
-        eq(pengajuanPerubahan.status, "MENUNGGU")
+        inArray(pengajuanPerubahan.status, ["MENUNGGU", "PERLU_REVISI"])
       )
     )
     .limit(1);
@@ -252,11 +368,11 @@ async function loadOwnedJob(pekerjaanId: string, userId: string) {
     return {
       ok: false as const,
       error:
-        "Pekerjaan ini sudah memiliki pengajuan yang menunggu. Lihat atau batalkan pengajuan itu terlebih dahulu.",
+        "Pekerjaan ini sudah memiliki pengajuan yang menunggu/perlu revisi. Lihat, revisi, atau batalkan pengajuan itu terlebih dahulu.",
     };
   }
 
-  return { ok: true as const, existing, gambar, dokumentasi };
+  return { ok: true as const, existing, gambar, dokumentasi, dokumenKelengkapan };
 }
 
 export async function createPengajuanUbahAction(raw: {
@@ -268,7 +384,8 @@ export async function createPengajuanUbahAction(raw: {
   if (user.role !== "operator") {
     return {
       ok: false as const,
-      error: "Admin mengubah data langsung. Pengajuan hanya untuk Operator pemilik data.",
+      error:
+        "Admin mengubah data langsung. Pengajuan hanya untuk Operator pemilik data.",
     };
   }
 
@@ -302,23 +419,15 @@ export async function createPengajuanUbahAction(raw: {
     };
   }
 
-  const [instansiRows, perusahaanRows] = await Promise.all([
-    db.select({ id: instansi.id, nama: instansi.nama }).from(instansi),
-    db.select({ id: perusahaan.id, nama: perusahaan.nama }).from(perusahaan),
-  ]);
-  const instansiName = new Map(instansiRows.map((row) => [row.id, row.nama]));
-  const perusahaanName = new Map(perusahaanRows.map((row) => [row.id, row.nama]));
-
+  const lookups = await computeDiffLookups();
   const sebelum = snapshotFromRow(
     owned.existing,
     owned.gambar,
-    owned.dokumentasi
+    owned.dokumentasi,
+    owned.dokumenKelengkapan
   );
   const usulan = normalizeUsulan(parsed.data.dataUsulan, user.id);
-  const diff = diffPekerjaan(sebelum, usulan, {
-    instansiName: (id) => instansiName.get(id) ?? id,
-    perusahaanName: (id) => perusahaanName.get(id) ?? id,
-  });
+  const diff = diffPekerjaan(sebelum, usulan, lookups);
 
   if (!diff.hasChanges) {
     return {
@@ -343,14 +452,24 @@ export async function createPengajuanUbahAction(raw: {
       })
       .returning({ id: pengajuanPerubahan.id });
 
-    revalidatePengajuanSurfaces(parsed.data.pekerjaanId);
+    const adminIds = await getActiveAdminIds();
+    await notifyPengajuanUsers({
+      pengajuanId: created.id,
+      pekerjaanId: parsed.data.pekerjaanId,
+      penerimaIds: adminIds,
+      event: "DIAJUKAN",
+      judul: "Pengajuan Perubahan Baru",
+      pesan: `${user.name} mengajukan perubahan pada "${sebelum.namaPekerjaan}" (${sebelum.nomer}).`,
+    });
+
+    revalidatePengajuanSurfaces(parsed.data.pekerjaanId, created.id);
     return { ok: true as const, id: created.id };
   } catch (error) {
     if (isUniqueViolation(error)) {
       return {
         ok: false as const,
         error:
-          "Pekerjaan ini sudah memiliki pengajuan yang menunggu. Lihat atau batalkan pengajuan itu terlebih dahulu.",
+          "Pekerjaan ini sudah memiliki pengajuan yang menunggu/perlu revisi. Lihat atau batalkan pengajuan itu terlebih dahulu.",
       };
     }
     throw error;
@@ -365,7 +484,8 @@ export async function createPengajuanHapusAction(raw: {
   if (user.role !== "operator") {
     return {
       ok: false as const,
-      error: "Admin menghapus data langsung. Pengajuan hapus hanya untuk Operator pemilik data.",
+      error:
+        "Admin menghapus data langsung. Pengajuan hapus hanya untuk Operator pemilik data.",
     };
   }
 
@@ -383,7 +503,8 @@ export async function createPengajuanHapusAction(raw: {
   const sebelum = snapshotFromRow(
     owned.existing,
     owned.gambar,
-    owned.dokumentasi
+    owned.dokumentasi,
+    owned.dokumenKelengkapan
   );
 
   try {
@@ -411,14 +532,24 @@ export async function createPengajuanHapusAction(raw: {
       })
       .returning({ id: pengajuanPerubahan.id });
 
-    revalidatePengajuanSurfaces(parsed.data.pekerjaanId);
+    const adminIds = await getActiveAdminIds();
+    await notifyPengajuanUsers({
+      pengajuanId: created.id,
+      pekerjaanId: parsed.data.pekerjaanId,
+      penerimaIds: adminIds,
+      event: "DIAJUKAN",
+      judul: "Pengajuan Hapus Baru",
+      pesan: `${user.name} mengajukan penghapusan "${sebelum.namaPekerjaan}" (${sebelum.nomer}).`,
+    });
+
+    revalidatePengajuanSurfaces(parsed.data.pekerjaanId, created.id);
     return { ok: true as const, id: created.id };
   } catch (error) {
     if (isUniqueViolation(error)) {
       return {
         ok: false as const,
         error:
-          "Pekerjaan ini sudah memiliki pengajuan yang menunggu. Lihat atau batalkan pengajuan itu terlebih dahulu.",
+          "Pekerjaan ini sudah memiliki pengajuan yang menunggu/perlu revisi. Lihat atau batalkan pengajuan itu terlebih dahulu.",
       };
     }
     throw error;
@@ -452,10 +583,11 @@ export async function cancelPengajuanAction(raw: { id: string }) {
       error: "Hanya Operator pemilik pengajuan yang dapat membatalkannya.",
     };
   }
-  if (row.status !== "MENUNGGU") {
+  if (row.status !== "MENUNGGU" && row.status !== "PERLU_REVISI") {
     return {
       ok: false as const,
-      error: "Hanya pengajuan yang masih menunggu yang dapat dibatalkan.",
+      error:
+        "Hanya pengajuan yang masih menunggu atau perlu revisi yang dapat dibatalkan.",
     };
   }
 
@@ -468,7 +600,7 @@ export async function cancelPengajuanAction(raw: { id: string }) {
     .where(
       and(
         eq(pengajuanPerubahan.id, row.id),
-        eq(pengajuanPerubahan.status, "MENUNGGU")
+        inArray(pengajuanPerubahan.status, ["MENUNGGU", "PERLU_REVISI"])
       )
     )
     .returning({ id: pengajuanPerubahan.id });
@@ -476,11 +608,21 @@ export async function cancelPengajuanAction(raw: { id: string }) {
   if (cancelled.length === 0) {
     return {
       ok: false as const,
-      error: "Hanya pengajuan yang masih menunggu yang dapat dibatalkan.",
+      error: "Pengajuan ini sudah tidak dapat dibatalkan.",
     };
   }
 
-  revalidatePengajuanSurfaces(row.pekerjaanId);
+  const adminIds = await getActiveAdminIds();
+  await notifyPengajuanUsers({
+    pengajuanId: row.id,
+    pekerjaanId: row.pekerjaanId,
+    penerimaIds: adminIds,
+    event: "DIBATALKAN",
+    judul: "Pengajuan Dibatalkan",
+    pesan: `${user.name} membatalkan pengajuan pada "${row.dataSebelum.namaPekerjaan}" (${row.dataSebelum.nomer}).`,
+  });
+
+  revalidatePengajuanSurfaces(row.pekerjaanId, row.id);
   return { ok: true as const, id: row.id };
 }
 
@@ -501,31 +643,119 @@ async function loadPendingForReview(id: string) {
   return { ok: true as const, row };
 }
 
-export async function rejectPengajuanAction(raw: {
+export async function mintaRevisiPengajuanAction(raw: {
   id: string;
   catatanAdmin: string;
+  catatanRevisiField?: Record<string, string>;
 }) {
   const { user } = await requireServerSession();
   if (user.role !== "admin") {
-    return { ok: false as const, error: "Hanya Admin yang dapat menolak pengajuan." };
+    return {
+      ok: false as const,
+      error: "Hanya Admin yang dapat meminta revisi pengajuan.",
+    };
+  }
+
+  const parsed = mintaRevisiPengajuanSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Catatan revisi wajib diisi.",
+    };
+  }
+
+  const [row] = await db
+    .select()
+    .from(pengajuanPerubahan)
+    .where(eq(pengajuanPerubahan.id, parsed.data.id))
+    .limit(1);
+
+  if (!row) return { ok: false as const, error: "Pengajuan tidak ditemukan." };
+  if (row.tipe !== "UBAH") {
+    return {
+      ok: false as const,
+      error: "Permintaan revisi hanya berlaku untuk pengajuan perubahan.",
+    };
+  }
+  if (row.status !== "MENUNGGU" && row.status !== "DITOLAK") {
+    return {
+      ok: false as const,
+      error: "Pengajuan ini tidak dapat diminta revisi.",
+    };
+  }
+
+  const cleanedFields: Record<string, string> = {};
+  for (const [key, val] of Object.entries(parsed.data.catatanRevisiField ?? {})) {
+    const trimmed = val.trim();
+    if (trimmed) cleanedFields[key] = trimmed;
+  }
+
+  await db
+    .update(pengajuanPerubahan)
+    .set({
+      status: "PERLU_REVISI",
+      catatanAdmin: parsed.data.catatanAdmin,
+      catatanRevisiField: cleanedFields,
+      ditinjauOleh: user.id,
+      ditinjauAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(pengajuanPerubahan.id, row.id));
+
+  const fieldCount = Object.keys(cleanedFields).length;
+  const fieldNote =
+    fieldCount > 0 ? ` (${fieldCount} bagian ditandai untuk diperbaiki)` : "";
+  const otherAdmins = await getActiveAdminIds(user.id);
+  await notifyPengajuanUsers({
+    pengajuanId: row.id,
+    pekerjaanId: row.pekerjaanId,
+    penerimaIds: [row.diajukanOleh, ...otherAdmins],
+    event: "PERLU_REVISI",
+    judul: "Pengajuan Perlu Revisi",
+    pesan: `Admin ${user.name} meminta revisi pada "${row.dataSebelum.namaPekerjaan}" (${row.dataSebelum.nomer})${fieldNote}: ${parsed.data.catatanAdmin}`,
+  });
+
+  revalidatePengajuanSurfaces(row.pekerjaanId, row.id);
+  return { ok: true as const, id: row.id };
+}
+
+export async function rejectPengajuanAction(raw: {
+  id: string;
+  catatanAdmin: string;
+  catatanRevisiField?: Record<string, string>;
+}) {
+  const { user } = await requireServerSession();
+  if (user.role !== "admin") {
+    return {
+      ok: false as const,
+      error: "Hanya Admin yang dapat menolak pengajuan.",
+    };
   }
 
   const parsed = tolakPengajuanSchema.safeParse(raw);
   if (!parsed.success) {
     return {
       ok: false as const,
-      error: parsed.error.issues[0]?.message ?? "Catatan penolakan wajib diisi.",
+      error:
+        parsed.error.issues[0]?.message ?? "Catatan penolakan wajib diisi.",
     };
   }
 
   const loaded = await loadPendingForReview(parsed.data.id);
   if (!loaded.ok) return loaded;
 
+  const cleanedFields: Record<string, string> = {};
+  for (const [key, val] of Object.entries(parsed.data.catatanRevisiField ?? {})) {
+    const trimmed = val.trim();
+    if (trimmed) cleanedFields[key] = trimmed;
+  }
+
   const rejected = await db
     .update(pengajuanPerubahan)
     .set({
       status: "DITOLAK",
       catatanAdmin: parsed.data.catatanAdmin,
+      catatanRevisiField: cleanedFields,
       ditinjauOleh: user.id,
       ditinjauAt: new Date(),
       updatedAt: new Date(),
@@ -545,8 +775,208 @@ export async function rejectPengajuanAction(raw: {
     };
   }
 
-  revalidatePengajuanSurfaces(loaded.row.pekerjaanId);
+  const otherAdmins = await getActiveAdminIds(user.id);
+  await notifyPengajuanUsers({
+    pengajuanId: loaded.row.id,
+    pekerjaanId: loaded.row.pekerjaanId,
+    penerimaIds: [loaded.row.diajukanOleh, ...otherAdmins],
+    event: "DITOLAK",
+    judul: "Pengajuan Ditolak",
+    pesan: `Pengajuan pada "${loaded.row.dataSebelum.namaPekerjaan}" (${loaded.row.dataSebelum.nomer}) ditolak oleh ${user.name}: ${parsed.data.catatanAdmin}`,
+  });
+
+  revalidatePengajuanSurfaces(loaded.row.pekerjaanId, loaded.row.id);
   return { ok: true as const, id: loaded.row.id };
+}
+
+export async function adminUpdatePengajuanAction(raw: {
+  id: string;
+  dataUsulan: PekerjaanInput;
+  catatanAdmin?: string;
+}) {
+  const { user } = await requireServerSession();
+  if (user.role !== "admin") {
+    return {
+      ok: false as const,
+      error: "Hanya Admin yang dapat mengedit pengajuan operator.",
+    };
+  }
+
+  const parsed = adminUpdatePengajuanSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data usulan tidak valid.",
+    };
+  }
+
+  const [row] = await db
+    .select()
+    .from(pengajuanPerubahan)
+    .where(eq(pengajuanPerubahan.id, parsed.data.id))
+    .limit(1);
+
+  if (!row) return { ok: false as const, error: "Pengajuan tidak ditemukan." };
+  if (row.tipe !== "UBAH") {
+    return {
+      ok: false as const,
+      error: "Hanya pengajuan perubahan yang dapat diedit.",
+    };
+  }
+  if (
+    row.status !== "MENUNGGU" &&
+    row.status !== "PERLU_REVISI" &&
+    row.status !== "DITOLAK"
+  ) {
+    return {
+      ok: false as const,
+      error: "Pengajuan yang sudah disetujui/dibatalkan tidak dapat diedit.",
+    };
+  }
+
+  const lookups = await computeDiffLookups();
+  const usulan = normalizeUsulan(parsed.data.dataUsulan, user.id);
+  const diff = diffPekerjaan(row.dataSebelum, usulan, lookups);
+  const catatanAdmin = parsed.data.catatanAdmin?.trim() || row.catatanAdmin;
+
+  await db
+    .update(pengajuanPerubahan)
+    .set({
+      dataUsulan: usulan,
+      daftarPerubahan: diff.fields,
+      catatanAdmin,
+      dieditOlehAdmin: true,
+      adminEditedAt: new Date(),
+      adminEditedBy: user.id,
+      updatedAt: new Date(),
+    })
+    .where(eq(pengajuanPerubahan.id, row.id));
+
+  const otherAdmins = await getActiveAdminIds(user.id);
+  await notifyPengajuanUsers({
+    pengajuanId: row.id,
+    pekerjaanId: row.pekerjaanId,
+    penerimaIds: [row.diajukanOleh, ...otherAdmins],
+    event: "DIEDIT_ADMIN",
+    judul: "Pengajuan Diedit oleh Admin",
+    pesan: `Admin ${user.name} memperbarui usulan pada "${row.dataSebelum.namaPekerjaan}" (${row.dataSebelum.nomer}).`,
+  });
+
+  revalidatePengajuanSurfaces(row.pekerjaanId, row.id);
+  return { ok: true as const, id: row.id };
+}
+
+export async function resubmitRevisiPengajuanAction(raw: {
+  id: string;
+  alasanPengajuan: string;
+  dataUsulan: PekerjaanInput;
+}) {
+  const { user } = await requireServerSession();
+  if (user.role !== "operator") {
+    return {
+      ok: false as const,
+      error: "Hanya Operator pemilik yang dapat mengirim ulang revisi.",
+    };
+  }
+
+  const parsed = resubmitRevisiPengajuanSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data revisi tidak valid.",
+    };
+  }
+
+  const [row] = await db
+    .select()
+    .from(pengajuanPerubahan)
+    .where(eq(pengajuanPerubahan.id, parsed.data.id))
+    .limit(1);
+
+  if (!row) return { ok: false as const, error: "Pengajuan tidak ditemukan." };
+  if (row.diajukanOleh !== user.id) {
+    return {
+      ok: false as const,
+      error: "Anda bukan pemilik pengajuan ini.",
+    };
+  }
+  if (row.tipe !== "UBAH") {
+    return {
+      ok: false as const,
+      error: "Hanya pengajuan perubahan yang dapat direvisi.",
+    };
+  }
+  if (row.status !== "PERLU_REVISI" && row.status !== "DITOLAK") {
+    return {
+      ok: false as const,
+      error: "Hanya pengajuan berstatus Perlu Revisi atau Ditolak yang dapat diajukan ulang.",
+    };
+  }
+
+  const [dup] = await db
+    .select({ id: pekerjaan.id })
+    .from(pekerjaan)
+    .where(
+      and(
+        eq(pekerjaan.nomer, parsed.data.dataUsulan.nomer),
+        ne(pekerjaan.id, row.pekerjaanId),
+        isNull(pekerjaan.deletedAt)
+      )
+    )
+    .limit(1);
+
+  if (dup) {
+    return {
+      ok: false as const,
+      error: "Nomer pekerjaan sudah digunakan oleh data lain.",
+    };
+  }
+
+  const lookups = await computeDiffLookups();
+  const usulan = normalizeUsulan(parsed.data.dataUsulan, user.id);
+  const diff = diffPekerjaan(row.dataSebelum, usulan, lookups);
+  if (!diff.hasChanges) {
+    return {
+      ok: false as const,
+      error: "Belum ada perubahan yang dilakukan pada data.",
+    };
+  }
+
+  try {
+    await db
+      .update(pengajuanPerubahan)
+      .set({
+        status: "MENUNGGU",
+        alasanPengajuan: parsed.data.alasanPengajuan,
+        dataUsulan: usulan,
+        daftarPerubahan: diff.fields,
+        catatanRevisiField: {},
+        updatedAt: new Date(),
+      })
+      .where(eq(pengajuanPerubahan.id, row.id));
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return {
+        ok: false as const,
+        error:
+          "Pekerjaan ini sudah memiliki pengajuan aktif lain yang sedang menunggu.",
+      };
+    }
+    throw error;
+  }
+
+  const adminIds = await getActiveAdminIds();
+  await notifyPengajuanUsers({
+    pengajuanId: row.id,
+    pekerjaanId: row.pekerjaanId,
+    penerimaIds: adminIds,
+    event: "REVISI_DIKIRIM",
+    judul: "Revisi Pengajuan Dikirim Ulang",
+    pesan: `${user.name} mengirim ulang hasil revisi untuk "${row.dataSebelum.namaPekerjaan}" (${row.dataSebelum.nomer}).`,
+  });
+
+  revalidatePengajuanSurfaces(row.pekerjaanId, row.id);
+  return { ok: true as const, id: row.id };
 }
 
 export async function approvePengajuanAction(raw: {
@@ -569,9 +999,23 @@ export async function approvePengajuanAction(raw: {
     };
   }
 
-  const loaded = await loadPendingForReview(parsed.data.id);
-  if (!loaded.ok) return loaded;
-  const row = loaded.row;
+  const [row] = await db
+    .select()
+    .from(pengajuanPerubahan)
+    .where(eq(pengajuanPerubahan.id, parsed.data.id))
+    .limit(1);
+
+  if (!row) return { ok: false as const, error: "Pengajuan tidak ditemukan." };
+  if (
+    row.status !== "MENUNGGU" &&
+    row.status !== "PERLU_REVISI" &&
+    row.status !== "DITOLAK"
+  ) {
+    return {
+      ok: false as const,
+      error: "Pengajuan ini sudah disetujui atau dibatalkan.",
+    };
+  }
 
   const [pengaju] = await db
     .select({ name: authUser.name })
@@ -594,14 +1038,23 @@ export async function approvePengajuanAction(raw: {
         .from(pengajuanPerubahan)
         .where(eq(pengajuanPerubahan.id, row.id))
         .limit(1);
-      if (!current || current.status !== "MENUNGGU") {
-        throw new PengajuanFlowError("Pengajuan ini sudah tidak menunggu keputusan.");
+      if (
+        !current ||
+        (current.status !== "MENUNGGU" &&
+          current.status !== "PERLU_REVISI" &&
+          current.status !== "DITOLAK")
+      ) {
+        throw new PengajuanFlowError(
+          "Pengajuan ini sudah disetujui atau dibatalkan."
+        );
       }
 
       const [job] = await tx
         .select()
         .from(pekerjaan)
-        .where(and(eq(pekerjaan.id, current.pekerjaanId), isNull(pekerjaan.deletedAt)))
+        .where(
+          and(eq(pekerjaan.id, current.pekerjaanId), isNull(pekerjaan.deletedAt))
+        )
         .limit(1);
       if (!job) {
         throw new PengajuanFlowError(
@@ -669,6 +1122,7 @@ export async function approvePengajuanAction(raw: {
                 ]
               : [];
         const firstDok = usulanDok[0] ?? null;
+        const usulanKel = usulan.dokumenKelengkapan ?? [];
 
         await tx
           .update(pekerjaan)
@@ -688,9 +1142,6 @@ export async function approvePengajuanAction(raw: {
               usulan.jaminanPemeliharaanFileName ?? null,
             jaminanPemeliharaanFileUrl:
               usulan.jaminanPemeliharaanFileUrl ?? null,
-            bpjs: usulan.bpjs?.trim() || null,
-            bpjsFileName: usulan.bpjsFileName ?? null,
-            bpjsFileUrl: usulan.bpjsFileUrl ?? null,
             noSpm: usulan.noSpm?.trim() || null,
             noSp2d: usulan.noSp2d?.trim() || null,
             bpjsKetenagakerjaan: usulan.bpjsKetenagakerjaan?.trim() || null,
@@ -789,6 +1240,44 @@ export async function approvePengajuanAction(raw: {
           );
         }
 
+        const existingKel = await tx
+          .select()
+          .from(pekerjaanDokumenKelengkapan)
+          .where(eq(pekerjaanDokumenKelengkapan.pekerjaanId, job.id));
+        const existingKelByUrl = new Map(
+          existingKel.map((k) => [k.fileUrl, k])
+        );
+
+        await tx
+          .delete(pekerjaanDokumenKelengkapan)
+          .where(eq(pekerjaanDokumenKelengkapan.pekerjaanId, job.id));
+
+        if (usulanKel.length > 0) {
+          await tx.insert(pekerjaanDokumenKelengkapan).values(
+            usulanKel.map((k, index) => {
+              const previous = existingKelByUrl.get(k.fileUrl);
+              const parsedCreatedAt = k.createdAt
+                ? new Date(k.createdAt)
+                : new Date();
+              const createdAt = Number.isNaN(parsedCreatedAt.getTime())
+                ? new Date()
+                : parsedCreatedAt;
+              return {
+                pekerjaanId: job.id,
+                jenis: k.jenis,
+                fileUrl: k.fileUrl,
+                fileName: k.fileName,
+                mimeType: k.mimeType,
+                fileSize: k.fileSize,
+                urutan: index + 1,
+                uploadedBy:
+                  previous?.uploadedBy ?? k.uploadedBy ?? current.diajukanOleh,
+                createdAt: previous?.createdAt ?? createdAt,
+              };
+            })
+          );
+        }
+
         await tx.insert(pekerjaanRiwayat).values({
           pekerjaanId: job.id,
           bobotLama: job.bobotProgres,
@@ -804,7 +1293,8 @@ export async function approvePengajuanAction(raw: {
         .update(pengajuanPerubahan)
         .set({
           status: "DISETUJUI",
-          catatanAdmin,
+          catatanAdmin: catatanAdmin || current.catatanAdmin,
+          catatanRevisiField: {},
           ditinjauOleh: user.id,
           ditinjauAt: new Date(),
           updatedAt: new Date(),
@@ -818,8 +1308,17 @@ export async function approvePengajuanAction(raw: {
     throw error;
   }
 
+  const otherAdmins = await getActiveAdminIds(user.id);
+  await notifyPengajuanUsers({
+    pengajuanId: row.id,
+    pekerjaanId: row.pekerjaanId,
+    penerimaIds: [row.diajukanOleh, ...otherAdmins],
+    event: "DISETUJUI",
+    judul: "Pengajuan Disetujui",
+    pesan: `Pengajuan pada "${row.dataSebelum.namaPekerjaan}" (${row.dataSebelum.nomer}) telah disetujui oleh ${user.name}.${catatanAdmin ? ` Catatan: ${catatanAdmin}` : ""}`,
+  });
+
   await syncDeadlineNotifications();
-  revalidatePengajuanSurfaces(row.pekerjaanId, true);
-  revalidatePath(`/pengajuan/${row.id}`);
+  revalidatePengajuanSurfaces(row.pekerjaanId, row.id, true);
   return { ok: true as const, id: row.id };
 }

@@ -14,6 +14,7 @@ import { useAppStore } from "@/components/providers/app-store";
 import { AppLogo } from "@/components/shared/app-logo";
 import { APP_TITLE } from "@/lib/brand";
 import {
+  DOKUMEN_KELENGKAPAN_OPTIONS,
   formatPersen,
   formatRupiah,
   formatTanggalID,
@@ -22,7 +23,10 @@ import {
   STATUS_META,
 } from "@/lib/format";
 import { computeDeadlineInfo } from "@/lib/deadline";
-import { getEffectiveDokumentasi } from "@/lib/diff-pekerjaan";
+import {
+  getEffectiveDokumentasi,
+  groupDokumenKelengkapanByJenis,
+} from "@/lib/diff-pekerjaan";
 import {
   countDibatalkan,
   formatExportFilterSummary,
@@ -162,13 +166,13 @@ export function PdfPreviewDialog({
                   <th className="border border-slate-700 px-1.5 py-2 text-center">Masa</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-right">Bobot</th>
                   <th className="border border-slate-700 px-1.5 py-2 text-center">Status</th>
-                  <th className="border border-slate-700 px-1.5 py-2 text-left">Jaminan Pelaksanaan</th>
-                  <th className="border border-slate-700 px-1.5 py-2 text-left">Jaminan Pemeliharaan</th>
-                  <th className="border border-slate-700 px-1.5 py-2 text-left">BPJS</th>
-                  <th className="border border-slate-700 px-1.5 py-2 text-center">Dokumentasi</th>
-                  <th className="border border-slate-700 px-1.5 py-2 text-left">No. SPM</th>
-                  <th className="border border-slate-700 px-1.5 py-2 text-left">No. SP2D</th>
-                  <th className="border border-slate-700 px-1.5 py-2 text-left">BPJS Ketenagakerjaan</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center">BPJS TK</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center">Jaminan Pel.</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center">Foto Pekerjaan</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center">No. SPM</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center">Jaminan Pem.</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center">No. SP2D</th>
+                  <th className="border border-slate-700 px-1.5 py-2 text-center">Dok. Kelengkapan</th>
                 </tr>
               </thead>
               <tbody>
@@ -191,6 +195,12 @@ export function PdfPreviewDialog({
                       pengaturan
                     );
                     const isLate = info.level === "OVERDUE";
+                    const groupedKel = groupDokumenKelengkapanByJenis(
+                      p.dokumenKelengkapan
+                    );
+                    const kelComplete = DOKUMEN_KELENGKAPAN_OPTIONS.every(
+                      (jenis) => groupedKel[jenis].length > 0
+                    );
                     return (
                       <tr
                         key={p.id}
@@ -253,21 +263,14 @@ export function PdfPreviewDialog({
                           {STATUS_META[p.status].label}
                         </td>
                         <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
+                          {p.bpjsKetenagakerjaanFileUrl ? (
+                            <CheckCircle2 className="mx-auto size-4 text-emerald-600" />
+                          ) : (
+                            <XCircle className="mx-auto size-4 text-rose-500" />
+                          )}
+                        </td>
+                        <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
                           {p.jaminanPelaksanaanFileUrl ? (
-                            <CheckCircle2 className="mx-auto size-4 text-emerald-600" />
-                          ) : (
-                            <XCircle className="mx-auto size-4 text-rose-500" />
-                          )}
-                        </td>
-                        <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
-                          {p.jaminanPemeliharaanFileUrl ? (
-                            <CheckCircle2 className="mx-auto size-4 text-emerald-600" />
-                          ) : (
-                            <XCircle className="mx-auto size-4 text-rose-500" />
-                          )}
-                        </td>
-                        <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
-                          {p.bpjsFileUrl ? (
                             <CheckCircle2 className="mx-auto size-4 text-emerald-600" />
                           ) : (
                             <XCircle className="mx-auto size-4 text-rose-500" />
@@ -288,6 +291,13 @@ export function PdfPreviewDialog({
                           )}
                         </td>
                         <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
+                          {p.jaminanPemeliharaanFileUrl ? (
+                            <CheckCircle2 className="mx-auto size-4 text-emerald-600" />
+                          ) : (
+                            <XCircle className="mx-auto size-4 text-rose-500" />
+                          )}
+                        </td>
+                        <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
                           {Boolean(p.noSp2d?.trim()) ? (
                             <CheckCircle2 className="mx-auto size-4 text-emerald-600" />
                           ) : (
@@ -295,7 +305,7 @@ export function PdfPreviewDialog({
                           )}
                         </td>
                         <td className="border border-slate-300 px-1.5 py-1.5 text-center whitespace-nowrap">
-                          {p.bpjsKetenagakerjaanFileUrl ? (
+                          {kelComplete ? (
                             <CheckCircle2 className="mx-auto size-4 text-emerald-600" />
                           ) : (
                             <XCircle className="mx-auto size-4 text-rose-500" />

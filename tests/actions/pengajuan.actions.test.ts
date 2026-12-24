@@ -105,6 +105,7 @@ vi.mock("@/db", () => ({
 
 import {
   pekerjaan,
+  pekerjaanDokumenKelengkapan,
   pekerjaanDokumentasi,
   pekerjaanGambar,
   pekerjaanRiwayat,
@@ -260,7 +261,7 @@ describe("pengajuan actions", () => {
   });
 
   it("menolak pengajuan kedua saat masih menunggu", async () => {
-    mockSelectQueue.push([job()], [], [], [{ id: "sudah-ada" }]);
+    mockSelectQueue.push([job()], [], [], [], [{ id: "sudah-ada" }]);
     const res = await createPengajuanUbahAction({
       pekerjaanId,
       alasanPengajuan: "Revisi nilai kontrak",
@@ -273,6 +274,7 @@ describe("pengajuan actions", () => {
   it("menolak jika tidak ada perubahan", async () => {
     mockSelectQueue.push(
       [job()],
+      [],
       [],
       [],
       [],
@@ -290,7 +292,7 @@ describe("pengajuan actions", () => {
   });
 
   it("menolak nomer yang bentrok saat mengajukan", async () => {
-    mockSelectQueue.push([job()], [], [], [], [{ id: "pkj-lain" }]);
+    mockSelectQueue.push([job()], [], [], [], [], [{ id: "pkj-lain" }]);
     const res = await createPengajuanUbahAction({
       pekerjaanId,
       alasanPengajuan: "Ganti nomor pekerjaan",
@@ -303,6 +305,7 @@ describe("pengajuan actions", () => {
   it("menyimpan pengajuan ubah milik sendiri", async () => {
     mockSelectQueue.push(
       [job()],
+      [],
       [],
       [],
       [],
@@ -323,7 +326,7 @@ describe("pengajuan actions", () => {
   });
 
   it("menyimpan pengajuan hapus milik sendiri", async () => {
-    mockSelectQueue.push([job()], [], [], []);
+    mockSelectQueue.push([job()], [], [], [], []);
     mockInsertReturningQueue.push([{ id: pengajuanId }]);
     const res = await createPengajuanHapusAction({
       pekerjaanId,
@@ -397,21 +400,23 @@ describe("pengajuan actions", () => {
   it("menerapkan ubah dalam satu transaksi", async () => {
     admin();
     const row = pendingRow();
-    mockSelectQueue.push([row], [{ name: "Rina" }], [row], [job()], [], []);
+    mockSelectQueue.push([row], [{ name: "Rina" }], [row], [job()], [], [], []);
     const res = await approvePengajuanAction({ id: pengajuanId, catatanAdmin: "Sesuai" });
     expect(res.ok).toBe(true);
     expect(txState.calls).toBe(1);
     expect(mockUpdateCalls.every((call) => call.inTx)).toBe(true);
-    expect(mockInsertCalls.every((call) => call.inTx)).toBe(true);
+    const riwayatInserts = mockInsertCalls.filter((call) => call.table === pekerjaanRiwayat);
+    expect(riwayatInserts).toHaveLength(1);
+    expect(riwayatInserts[0]?.inTx).toBe(true);
     expect(mockDeleteCalls.every((call) => call.inTx)).toBe(true);
     expect(mockUpdateCalls.map((call) => call.table)).toEqual([pekerjaan, pengajuanPerubahan]);
     expect(mockDeleteCalls.map((call) => call.table)).toEqual([
       pekerjaanGambar,
       pekerjaanDokumentasi,
+      pekerjaanDokumenKelengkapan,
     ]);
-    expect(mockInsertCalls.map((call) => call.table)).toEqual([pekerjaanRiwayat]);
     expect(mockSyncDeadlineNotifications).toHaveBeenCalledOnce();
-    const riwayat = mockInsertCalls[0]?.values as { catatan: string };
+    const riwayat = riwayatInserts[0]?.values as { catatan: string };
     expect(riwayat.catatan).toContain("Disetujui dari pengajuan Rina");
   });
 

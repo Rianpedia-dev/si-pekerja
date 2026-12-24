@@ -15,6 +15,40 @@ const UPLOAD_ROOT = path.resolve(
 
 const IMAGE_LIMIT_BYTES = 5 * 1024 * 1024; // 5 MB
 const RAB_LIMIT_BYTES = 10 * 1024 * 1024; // 10 MB
+const KELENGKAPAN_LIMIT_BYTES = 25 * 1024 * 1024; // 25 MB
+
+const BLOCKED_KELENGKAPAN_EXTS = new Set([
+  ".exe",
+  ".bat",
+  ".cmd",
+  ".sh",
+  ".ps1",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".vbs",
+  ".msi",
+  ".html",
+  ".htm",
+  ".svg",
+  ".php",
+  ".py",
+]);
+
+function detectExtensionFallback(originalName: string, rawMime: string): DetectedFile | null {
+  const lower = originalName.toLowerCase();
+  const dotIdx = lower.lastIndexOf(".");
+  const ext = dotIdx >= 0 ? lower.slice(dotIdx) : "";
+  if (!ext || BLOCKED_KELENGKAPAN_EXTS.has(ext)) {
+    return null;
+  }
+  const safeExt = /^\.[a-z0-9]{1,10}$/.test(ext) ? ext : ".bin";
+  const mime =
+    rawMime && rawMime !== "text/html" && rawMime !== "image/svg+xml"
+      ? rawMime
+      : "application/octet-stream";
+  return { ext: safeExt, mime };
+}
 
 type DetectedFile = { ext: string; mime: string };
 
@@ -187,16 +221,18 @@ export async function POST(request: NextRequest) {
 
   const formData = await request.formData();
   const file = formData.get("file");
-  const kind = String(formData.get("kind") || "image"); // "image" | "rab" | "dokumentasi"
+  const kind = String(formData.get("kind") || "image"); // "image" | "rab" | "dokumentasi" | "kelengkapan"
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "File wajib dikirim." }, { status: 400 });
   }
 
   const maxBytes =
-    kind === "rab" || kind === "dokumentasi"
-      ? RAB_LIMIT_BYTES
-      : IMAGE_LIMIT_BYTES;
+    kind === "kelengkapan"
+      ? KELENGKAPAN_LIMIT_BYTES
+      : kind === "rab" || kind === "dokumentasi"
+        ? RAB_LIMIT_BYTES
+        : IMAGE_LIMIT_BYTES;
   if (file.size === 0 || file.size > maxBytes) {
     return NextResponse.json(
       {
@@ -208,16 +244,37 @@ export async function POST(request: NextRequest) {
 
   const arrayBuffer = await file.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
-  const detected = detectMagicBytes(buffer, file.name);
+  const magicDetected = detectMagicBytes(buffer, file.name);
+  const detected =
+    magicDetected ??
+    (kind === "kelengkapan"
+      ? detectExtensionFallback(file.name, file.type)
+      : null);
 
   if (!detected) {
     return NextResponse.json(
       {
         error:
-          "Format file tidak didukung atau signature file tidak valid (Magic Bytes mismatch).",
+          kind === "kelengkapan"
+            ? "Ekstensi file tidak diizinkan demi keamanan (mis. file executable/script/HTML/SVG)."
+            : "Format file tidak didukung atau signature file tidak valid (Magic Bytes mismatch).",
       },
       { status: 400 }
     );
+  }
+
+  if (kind === "kelengkapan") {
+    const dotIdx = file.name.toLowerCase().lastIndexOf(".");
+    const ext = dotIdx >= 0 ? file.name.toLowerCase().slice(dotIdx) : "";
+    if (BLOCKED_KELENGKAPAN_EXTS.has(ext)) {
+      return NextResponse.json(
+        {
+          error:
+            "Ekstensi file tidak diizinkan demi keamanan (file executable/script/HTML/SVG).",
+        },
+        { status: 400 }
+      );
+    }
   }
 
   if (kind === "image" && !detected.mime.startsWith("image/")) {
@@ -269,7 +326,9 @@ export async function POST(request: NextRequest) {
       ? "rab"
       : kind === "dokumentasi"
         ? "dokumentasi"
-        : "images";
+        : kind === "kelengkapan"
+          ? "kelengkapan"
+          : "images";
   const storedName = `${generateUuidV7()}${detected.ext}`;
   const objectPath = `${folder}/${storedName}`;
 

@@ -42,7 +42,7 @@ import { cn } from "@/lib/utils";
 export function PublicNavbar({
   user,
 }: {
-  user: Pick<UserAccount, "name" | "email" | "role">;
+  user: Pick<UserAccount, "name" | "username" | "email" | "role">;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -178,7 +178,7 @@ export function PublicNavbar({
                       {user.name}
                     </span>
                     <span className="text-[11px] font-normal text-muted-foreground">
-                      {user.email} •{" "}
+                      @{user.username || user.email} •{" "}
                       <span className="capitalize">{user.role}</span>
                     </span>
                   </DropdownMenuLabel>
@@ -282,7 +282,7 @@ export function PublicNavbar({
                 {user.name}
               </span>
               <span className="truncate text-[11px] capitalize text-sidebar-foreground/70">
-                {user.email} • {user.role}
+                @{user.username || user.email} • {user.role}
               </span>
             </div>
 

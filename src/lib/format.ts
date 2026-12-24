@@ -2,6 +2,8 @@ import { format, parseISO, isValid } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import type {
   DeadlineLevel,
+  DokumenKelengkapanJenis,
+  NotifPengajuanEvent,
   PekerjaanKategori,
   PekerjaanStatus,
   PengajuanStatus,
@@ -76,21 +78,6 @@ export function formatTanggalWaktuID(dateStr?: string | null): string {
   const d = parseISO(dateStr);
   if (!isValid(d)) return dateStr;
   return format(d, "dd MMM yyyy, HH:mm", { locale: localeId });
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-export function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? "")
-    .join("");
 }
 
 export const KATEGORI_OPTIONS: PekerjaanKategori[] = [
@@ -218,6 +205,11 @@ export const PENGAJUAN_STATUS_META: Record<
     badgeClass:
       "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
   },
+  PERLU_REVISI: {
+    label: "Perlu Revisi",
+    badgeClass:
+      "bg-orange-50 text-orange-800 border-orange-300 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-700",
+  },
   DISETUJUI: {
     label: "Disetujui",
     badgeClass:
@@ -232,6 +224,94 @@ export const PENGAJUAN_STATUS_META: Record<
     label: "Dibatalkan",
     badgeClass:
       "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800/70 dark:text-zinc-400 dark:border-zinc-700",
+  },
+};
+
+export const DOKUMEN_KELENGKAPAN_OPTIONS: DokumenKelengkapanJenis[] = [
+  "LAPORAN",
+  "SHOP_DRAWING",
+  "AS_BUILT_DRAWING",
+  "CCO",
+];
+
+export const DOKUMEN_KELENGKAPAN_META: Record<
+  DokumenKelengkapanJenis,
+  { label: string; shortLabel: string; description: string }
+> = {
+  LAPORAN: {
+    label: "Laporan",
+    shortLabel: "Laporan",
+    description: "Laporan harian, mingguan, bulanan, atau akhir pekerjaan.",
+  },
+  SHOP_DRAWING: {
+    label: "Shop Drawing",
+    shortLabel: "Shop Drawing",
+    description: "Gambar kerja pelaksanaan (PDF, DWG/DXF, gambar, ZIP, dll.).",
+  },
+  AS_BUILT_DRAWING: {
+    label: "As Built Drawing",
+    shortLabel: "As Built Drawing",
+    description: "Gambar terbangun akhir sesuai realisasi lapangan.",
+  },
+  CCO: {
+    label: "CCO",
+    shortLabel: "CCO",
+    description: "Contract Change Order / dokumen perubahan kontrak.",
+  },
+};
+
+export const NOTIF_PENGAJUAN_META: Record<
+  NotifPengajuanEvent,
+  { label: string; badgeClass: string; iconWrapClass: string }
+> = {
+  DIAJUKAN: {
+    label: "Pengajuan Baru",
+    badgeClass:
+      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800",
+    iconWrapClass:
+      "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
+  },
+  DIEDIT_ADMIN: {
+    label: "Diedit Admin",
+    badgeClass:
+      "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800",
+    iconWrapClass:
+      "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
+  },
+  PERLU_REVISI: {
+    label: "Perlu Revisi",
+    badgeClass:
+      "bg-orange-50 text-orange-800 border-orange-300 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-700",
+    iconWrapClass:
+      "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300",
+  },
+  REVISI_DIKIRIM: {
+    label: "Revisi Dikirim",
+    badgeClass:
+      "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800",
+    iconWrapClass:
+      "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+  },
+  DISETUJUI: {
+    label: "Disetujui",
+    badgeClass:
+      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+    iconWrapClass:
+      "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  },
+  DITOLAK: {
+    label: "Ditolak",
+    badgeClass:
+      "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
+    iconWrapClass:
+      "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+  },
+  DIBATALKAN: {
+    label: "Dibatalkan",
+    badgeClass:
+      "bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800/70 dark:text-zinc-400 dark:border-zinc-700",
+    iconWrapClass:
+      "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300",
   },
 };
 

@@ -1,4 +1,6 @@
 import {
+  DOKUMEN_KELENGKAPAN_META,
+  DOKUMEN_KELENGKAPAN_OPTIONS,
   formatPersen,
   formatRupiah,
   formatTanggalID,
@@ -6,11 +8,13 @@ import {
   STATUS_META,
 } from "@/lib/format";
 import type {
+  DokumenKelengkapanJenis,
   PengajuanDokumentasiItem,
   PengajuanFieldDiff,
   PengajuanGambarCaptionDiff,
   PengajuanGambarItem,
   Pekerjaan,
+  PekerjaanDokumenKelengkapan,
   PekerjaanDokumentasi,
   PekerjaanInput,
   PekerjaanGambar,
@@ -57,13 +61,16 @@ const SHORT_LABEL: Record<string, string> = {
   nomorSpk: "No. SPK",
   jaminanPelaksanaan: "Jaminan Pelaksanaan",
   jaminanPemeliharaan: "Jaminan Pemeliharaan",
-  bpjs: "BPJS",
   noSpm: "No. SPM",
   noSp2d: "No. SP2D",
   bpjsKetenagakerjaan: "BPJS Ketenagakerjaan",
   rabNominal: "RAB",
   rabFileName: "File RAB",
-  dokumentasiFileName: "Dokumentasi",
+  dokumentasiFileName: "Foto Pekerjaan",
+  kelengkapan_LAPORAN: "Laporan",
+  kelengkapan_SHOP_DRAWING: "Shop Drawing",
+  kelengkapan_AS_BUILT_DRAWING: "As Built Drawing",
+  kelengkapan_CCO: "CCO",
   nilaiKontrak: "Nilai",
   masaMulai: "Mulai",
   masaSelesai: "Selesai",
@@ -213,9 +220,6 @@ export function pekerjaanToInput(p: Pekerjaan): PekerjaanInput {
     jaminanPemeliharaan: p.jaminanPemeliharaan ?? null,
     jaminanPemeliharaanFileName: p.jaminanPemeliharaanFileName ?? null,
     jaminanPemeliharaanFileUrl: p.jaminanPemeliharaanFileUrl ?? null,
-    bpjs: p.bpjs ?? null,
-    bpjsFileName: p.bpjsFileName ?? null,
-    bpjsFileUrl: p.bpjsFileUrl ?? null,
     noSpm: p.noSpm ?? null,
     noSp2d: p.noSp2d ?? null,
     bpjsKetenagakerjaan: p.bpjsKetenagakerjaan ?? null,
@@ -253,7 +257,38 @@ export function pekerjaanToInput(p: Pekerjaan): PekerjaanInput {
       uploadedBy: d.uploadedBy,
       createdAt: d.createdAt,
     })),
+    dokumenKelengkapan: (p.dokumenKelengkapan ?? []).map((k) => ({
+      id: k.id,
+      jenis: k.jenis,
+      fileUrl: k.fileUrl,
+      fileName: k.fileName,
+      mimeType: k.mimeType,
+      fileSize: k.fileSize,
+      urutan: k.urutan,
+      uploadedBy: k.uploadedBy,
+      createdAt: k.createdAt,
+    })),
   };
+}
+
+export function groupDokumenKelengkapanByJenis(
+  items: ReadonlyArray<Omit<PekerjaanDokumenKelengkapan, "pekerjaanId">> | undefined
+): Record<DokumenKelengkapanJenis, Omit<PekerjaanDokumenKelengkapan, "pekerjaanId">[]> {
+  const result: Record<
+    DokumenKelengkapanJenis,
+    Omit<PekerjaanDokumenKelengkapan, "pekerjaanId">[]
+  > = {
+    LAPORAN: [],
+    SHOP_DRAWING: [],
+    AS_BUILT_DRAWING: [],
+    CCO: [],
+  };
+  for (const item of items ?? []) {
+    if (result[item.jenis]) {
+      result[item.jenis].push(item);
+    }
+  }
+  return result;
 }
 
 export function summarizeDaftarPerubahan(items: PengajuanFieldDiff[]): string {
@@ -268,13 +303,13 @@ export function summarizeDaftarPerubahan(items: PengajuanFieldDiff[]): string {
     }
     if (item.field === "dokumentasiFileName") {
       if ((item.dokumentasiAdded ?? 0) > 0) {
-        bits.push(`+${item.dokumentasiAdded} Dok`);
+        bits.push(`+${item.dokumentasiAdded} Foto Pekerjaan`);
       }
       if ((item.dokumentasiRemoved ?? 0) > 0) {
-        bits.push(`-${item.dokumentasiRemoved} Dok`);
+        bits.push(`-${item.dokumentasiRemoved} Foto Pekerjaan`);
       }
       if ((item.dokumentasiAdded ?? 0) === 0 && (item.dokumentasiRemoved ?? 0) === 0) {
-        bits.push("Dokumentasi");
+        bits.push("Foto Pekerjaan");
       }
       continue;
     }
@@ -329,7 +364,7 @@ export function diffPekerjaan(
     },
     {
       field: "dokumentasiFileName",
-      label: "File Dokumentasi",
+      label: "Foto Pekerjaan",
       sebelum: beforeDok.length > 0 ? `${beforeDok.length} file` : "-",
       sesudah: afterDok.length > 0 ? `${afterDok.length} file` : "-",
       kind: "dokumentasi",
@@ -374,21 +409,6 @@ export function diffPekerjaan(
       sebelumUrl: before.jaminanPemeliharaanFileUrl ?? null,
       sesudahUrl: after.jaminanPemeliharaanFileUrl ?? null,
     },
-    {
-      field: "bpjs",
-      label: "BPJS",
-      sebelum: cleanText(before.bpjsFileName) || "-",
-      sesudah: cleanText(after.bpjsFileName) || "-",
-      kind: "file",
-      changed: fileChanged(
-        before.bpjsFileName,
-        before.bpjsFileUrl,
-        after.bpjsFileName,
-        after.bpjsFileUrl
-      ),
-      sebelumUrl: before.bpjsFileUrl ?? null,
-      sesudahUrl: after.bpjsFileUrl ?? null,
-    },
     fieldText("noSpm", "No. SPM", cleanText(before.noSpm) || "-", cleanText(after.noSpm) || "-", "text", cleanText(before.noSpm) !== cleanText(after.noSpm)),
     fieldText("noSp2d", "No. SP2D", cleanText(before.noSp2d) || "-", cleanText(after.noSp2d) || "-", "text", cleanText(before.noSp2d) !== cleanText(after.noSp2d)),
     {
@@ -406,6 +426,30 @@ export function diffPekerjaan(
       sebelumUrl: before.bpjsKetenagakerjaanFileUrl ?? null,
       sesudahUrl: after.bpjsKetenagakerjaanFileUrl ?? null,
     },
+    ...DOKUMEN_KELENGKAPAN_OPTIONS.map((jenis): PengajuanFieldDiff => {
+      const bList = (before.dokumenKelengkapan ?? []).filter(
+        (k) => k.jenis === jenis && cleanText(k.fileUrl).length > 0
+      );
+      const aList = (after.dokumenKelengkapan ?? []).filter(
+        (k) => k.jenis === jenis && cleanText(k.fileUrl).length > 0
+      );
+      const bUrls = new Set(bList.map((k) => k.fileUrl));
+      const aUrls = new Set(aList.map((k) => k.fileUrl));
+      const added = aList.filter((k) => !bUrls.has(k.fileUrl)).length;
+      const removed = bList.filter((k) => !aUrls.has(k.fileUrl)).length;
+      return {
+        field: `kelengkapan_${jenis}`,
+        label: `Kelengkapan: ${DOKUMEN_KELENGKAPAN_META[jenis].label}`,
+        sebelum: bList.length > 0 ? `${bList.length} file` : "-",
+        sesudah: aList.length > 0 ? `${aList.length} file` : "-",
+        kind: "file",
+        changed: added > 0 || removed > 0,
+        sebelumUrl: bList[0]?.fileUrl ?? null,
+        sesudahUrl: aList[0]?.fileUrl ?? null,
+        kelengkapanAdded: added,
+        kelengkapanRemoved: removed,
+      };
+    }),
     fieldText("keterangan", "Keterangan", cleanText(before.keterangan) || "-", cleanText(after.keterangan) || "-", "text", cleanText(before.keterangan) !== cleanText(after.keterangan)),
     {
       field: "gambar",

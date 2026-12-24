@@ -18,10 +18,13 @@ export interface PublicPekerjaan {
   nomorSpk: string | null;
   hasJaminanPelaksanaan: boolean;
   hasJaminanPemeliharaan: boolean;
-  hasBpjs: boolean;
   noSpm: string | null;
   noSp2d: string | null;
   hasBpjsKetenagakerjaan: boolean;
+  hasLaporan: boolean;
+  hasShopDrawing: boolean;
+  hasAsBuiltDrawing: boolean;
+  hasCco: boolean;
   rabNominal: number;
   nilaiKontrak: number;
   masaMulai: string;

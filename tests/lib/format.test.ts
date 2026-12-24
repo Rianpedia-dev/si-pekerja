@@ -4,7 +4,6 @@ import {
   STATUS_META,
   STATUS_OPTIONS,
   formatAngkaID,
-  formatFileSize,
   formatPersen,
   formatRupiah,
   formatRupiahCompact,
@@ -12,7 +11,6 @@ import {
   formatTanggalPanjangID,
   formatTanggalWaktuID,
   generateSvgPlaceholder,
-  getInitials,
   parseAngkaID,
 } from "@/lib/format";
 
@@ -52,18 +50,6 @@ describe("format helpers", () => {
     expect(formatTanggalID("2026-12-19")).toMatch(/19 Des 2026/i);
     expect(formatTanggalPanjangID("2026-12-19")).toMatch(/19 Desember 2026/i);
     expect(formatTanggalWaktuID("2026-12-19T14:30:00Z")).toMatch(/19 Des 2026/);
-  });
-
-  it("formats file sizes in B, KB, and MB", () => {
-    expect(formatFileSize(512)).toBe("512 B");
-    expect(formatFileSize(2048)).toBe("2.0 KB");
-    expect(formatFileSize(2 * 1024 * 1024)).toBe("2.00 MB");
-  });
-
-  it("extracts up to 2 uppercase initials", () => {
-    expect(getInitials("Budi Santoso")).toBe("BS");
-    expect(getInitials("Rina Lestari Putri")).toBe("RL");
-    expect(getInitials("Admin")).toBe("A");
   });
 
   it("defines complete metadata for all statuses and deadline levels", () => {
