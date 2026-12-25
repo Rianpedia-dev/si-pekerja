@@ -70,7 +70,8 @@ import { formatTanggalID } from "@/lib/format";
 import type { UserAccount, UserRole } from "@/types/domain";
 import { toast } from "sonner";
 
-const USERNAME_REGEX = /^[a-z0-9_.]{3,30}$/;
+const USERNAME_MIN_LENGTH = 3;
+const USERNAME_MAX_LENGTH = 30;
 
 export default function AdminUsersPage() {
   const {
@@ -89,7 +90,9 @@ export default function AdminUsersPage() {
   const [newUsername, setNewUsername] = React.useState("");
   const [newRole, setNewRole] = React.useState<UserRole>("operator");
   const [newPassword, setNewPassword] = React.useState("");
+  const [newConfirmPassword, setNewConfirmPassword] = React.useState("");
   const [showNewPass, setShowNewPass] = React.useState(false);
+  const [showNewConfirmPass, setShowNewConfirmPass] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
 
@@ -145,7 +148,9 @@ export default function AdminUsersPage() {
     setOpenCreate(open);
     if (!open) {
       setCreateError(null);
+      setNewConfirmPassword("");
       setShowNewPass(false);
+      setShowNewConfirmPass(false);
     }
   };
 
@@ -153,19 +158,24 @@ export default function AdminUsersPage() {
     e.preventDefault();
     if (creating) return;
     const cleanName = newName.trim();
-    const cleanUsername = newUsername.trim().toLowerCase();
+    const cleanUsername = newUsername.trim();
     if (cleanName.length < 2) {
       setCreateError("Nama lengkap minimal 2 karakter.");
       return;
     }
-    if (!USERNAME_REGEX.test(cleanUsername)) {
-      setCreateError(
-        "Username minimal 3 karakter (huruf kecil, angka, titik, atau garis bawah)."
-      );
+    if (
+      cleanUsername.length < USERNAME_MIN_LENGTH ||
+      cleanUsername.length > USERNAME_MAX_LENGTH
+    ) {
+      setCreateError("Username harus 3–30 karakter.");
       return;
     }
     if (newPassword.length < 8) {
       setCreateError("Password awal minimal 8 karakter.");
+      return;
+    }
+    if (newPassword !== newConfirmPassword) {
+      setCreateError("Konfirmasi password tidak cocok.");
       return;
     }
     setCreateError(null);
@@ -186,7 +196,9 @@ export default function AdminUsersPage() {
     setNewUsername("");
     setNewRole("operator");
     setNewPassword("");
+    setNewConfirmPassword("");
     setShowNewPass(false);
+    setShowNewConfirmPass(false);
     setCreateError(null);
     setOpenCreate(false);
   };
@@ -195,16 +207,17 @@ export default function AdminUsersPage() {
     e.preventDefault();
     if (!editUser || savingEdit) return;
     const cleanName = editName.trim();
-    const cleanUsername = editUsername.trim().toLowerCase();
+    const cleanUsername = editUsername.trim();
     const isEditingSelf = editUser.id === currentUser.id;
     if (cleanName.length < 2) {
       setEditError("Nama lengkap minimal 2 karakter.");
       return;
     }
-    if (!USERNAME_REGEX.test(cleanUsername)) {
-      setEditError(
-        "Username minimal 3 karakter (huruf kecil, angka, titik, atau garis bawah)."
-      );
+    if (
+      cleanUsername.length < USERNAME_MIN_LENGTH ||
+      cleanUsername.length > USERNAME_MAX_LENGTH
+    ) {
+      setEditError("Username harus 3–30 karakter.");
       return;
     }
     if (isEditingSelf && editRole !== "admin") {
@@ -473,9 +486,6 @@ export default function AdminUsersPage() {
         <DialogContent className="max-h-[90dvh] w-[calc(100vw-1rem)] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Tambah Akun Pengguna</DialogTitle>
-            <DialogDescription>
-              Pengguna baru akan dapat login menggunakan username sesuai role yang diberikan.
-            </DialogDescription>
           </DialogHeader>
           <form onSubmit={(e) => void handleCreate(e)} className="space-y-3 py-2">
             <div className="space-y-1.5">
@@ -498,13 +508,11 @@ export default function AdminUsersPage() {
                 spellCheck={false}
                 placeholder="cth: siti.rahma"
                 value={newUsername}
-                onChange={(e) =>
-                  setNewUsername(e.target.value.toLowerCase())
-                }
+                onChange={(e) => setNewUsername(e.target.value)}
                 disabled={creating}
               />
               <p className="text-[11px] text-muted-foreground">
-                Min. 3 karakter: huruf kecil, angka, titik (.), atau garis bawah (_).
+                Minimal 3 karakter (maksimal 30 karakter).
               </p>
             </div>
             <div className="space-y-1.5">
@@ -552,12 +560,39 @@ export default function AdminUsersPage() {
                 </button>
               </div>
             </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="create-password-confirm">Konfirmasi Password</Label>
+              <div className="relative">
+                <Input
+                  id="create-password-confirm"
+                  type={showNewConfirmPass ? "text" : "password"}
+                  autoComplete="new-password"
+                  placeholder="Ulangi password awal"
+                  className="pr-9"
+                  value={newConfirmPassword}
+                  onChange={(e) => setNewConfirmPassword(e.target.value)}
+                  disabled={creating}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewConfirmPass((v) => !v)}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label="Tampilkan konfirmasi password"
+                >
+                  {showNewConfirmPass ? (
+                    <EyeOff className="size-4" />
+                  ) : (
+                    <Eye className="size-4" />
+                  )}
+                </button>
+              </div>
+            </div>
             {createError && (
               <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
                 {createError}
               </p>
             )}
-            <DialogFooter className="pt-2">
+            <DialogFooter className="flex-row! pt-2 [&>button]:flex-1 sm:[&>button]:flex-none">
               <Button
                 type="button"
                 variant="outline"
@@ -618,9 +653,7 @@ export default function AdminUsersPage() {
                 spellCheck={false}
                 placeholder="cth: siti.rahma"
                 value={editUsername}
-                onChange={(e) =>
-                  setEditUsername(e.target.value.toLowerCase())
-                }
+                onChange={(e) => setEditUsername(e.target.value)}
                 disabled={savingEdit}
               />
             </div>

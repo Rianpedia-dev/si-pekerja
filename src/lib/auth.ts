@@ -40,7 +40,7 @@ export const auth = betterAuth({
     username({
       minUsernameLength: 3,
       maxUsernameLength: 30,
-      usernameValidator: (val) => /^[a-z0-9_.]+$/.test(val),
+      usernameValidator: (val) => val.trim().length >= 3,
     }),
     nextCookies(),
   ],

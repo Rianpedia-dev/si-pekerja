@@ -95,6 +95,7 @@ function Swap({
 export interface SplitLoginResult {
   ok: boolean;
   error?: string;
+  redirectTo?: string;
 }
 
 export interface SplitLoginCardProps {
@@ -116,7 +117,7 @@ export interface SplitLoginCardProps {
     username: string;
     password: string;
   }) => Promise<SplitLoginResult>;
-  onSuccess?: () => void;
+  onSuccess?: (result: SplitLoginResult) => void;
   demoAccounts?: readonly {
     label: string;
     username: string;
@@ -193,13 +194,28 @@ export function SplitLoginCard({
     [reduced]
   );
 
-  React.useEffect(
-    () => () => {
+  React.useEffect(() => {
+    const resetToIdle = () => {
       timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
       clearTimeout(peekTimerRef.current);
-    },
-    []
-  );
+      phaseRef.current = "idle";
+      setPhaseState("idle");
+      setMessage("");
+      setPeek(-1);
+      onPasswordChange("");
+    };
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) resetToIdle();
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+      clearTimeout(peekTimerRef.current);
+    };
+  }, [onPasswordChange]);
 
   React.useLayoutEffect(() => {
     const el = trackRef.current;
@@ -254,7 +270,7 @@ export function SplitLoginCard({
     }
 
     setPhase("done");
-    later(650, () => onSuccess?.(), true);
+    later(650, () => onSuccess?.(res), true);
   };
 
   const chars = Array.from(password);
@@ -494,8 +510,8 @@ export function SplitLoginCard({
               </AnimatePresence>
 
               {count === 0 && focused !== "password" && (
-                <span className="absolute top-1/2 left-4 -translate-y-1/2 text-[15px] text-muted-foreground/80">
-                  Masukkan kata sandi
+                <span className="absolute top-1/2 left-4 -translate-y-1/2 whitespace-nowrap text-[15px] text-muted-foreground/80">
+                  Masukan Password
                 </span>
               )}
 
@@ -555,7 +571,7 @@ export function SplitLoginCard({
           type={showPassword ? "text" : "password"}
           name="password"
           autoComplete="current-password"
-          placeholder={showPassword ? "Masukkan kata sandi" : undefined}
+          placeholder={showPassword ? "Masukan Password" : undefined}
           value={password}
           disabled={busy}
           aria-invalid={error}

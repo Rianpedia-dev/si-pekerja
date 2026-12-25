@@ -469,7 +469,7 @@ describe("Server Actions", () => {
     it("validates username format, password length, duplicate username, and creates user via Better Auth", async () => {
       const badUsername = await createUserAccountAction({
         name: "Siti",
-        username: "a b",
+        username: "ab",
         password: "Password123!",
         role: "operator",
       });

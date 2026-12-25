@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import {
   SplitLoginCard,
   type SplitLoginResult,
@@ -21,11 +20,8 @@ const DEMO_ACCOUNTS = [
 ] as const;
 
 export default function LoginPage() {
-  const router = useRouter();
-
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [redirectPath, setRedirectPath] = React.useState<string>("/dashboard");
 
   const performSignIn = async (
     targetUsername: string,
@@ -40,11 +36,10 @@ export default function LoginPage() {
     }
 
     const normalized = targetUsername.trim().toLowerCase();
-    if (!/^[a-z0-9_.]{3,30}$/.test(normalized)) {
+    if (normalized.length < 3 || normalized.length > 30) {
       return {
         ok: false,
-        error:
-          "Username minimal 3 karakter (huruf, angka, titik, atau garis bawah).",
+        error: "Username harus 3–30 karakter.",
       };
     }
 
@@ -83,8 +78,7 @@ export default function LoginPage() {
       const role = normalizeUserRole(
         (res.data?.user as { role?: string | null } | undefined)?.role
       );
-      setRedirectPath(getDefaultHomeRoute(role));
-      return { ok: true };
+      return { ok: true, redirectTo: getDefaultHomeRoute(role) };
     } catch (err) {
       return {
         ok: false,
@@ -93,11 +87,10 @@ export default function LoginPage() {
     }
   };
 
-  const handleSuccess = React.useCallback(() => {
+  const handleSuccess = React.useCallback((res: SplitLoginResult) => {
     toast.success("Berhasil masuk.");
-    router.push(redirectPath);
-    router.refresh();
-  }, [redirectPath, router]);
+    window.location.replace(res.redirectTo || "/");
+  }, []);
 
   return (
     <div className="login-page relative flex min-h-dvh items-center justify-center bg-transparent px-4 py-16">

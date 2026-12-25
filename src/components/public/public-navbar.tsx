@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   ClipboardList,
@@ -45,7 +45,6 @@ export function PublicNavbar({
   user: Pick<UserAccount, "name" | "username" | "email" | "role">;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [menuOpen, setMenuOpen] = React.useState(false);
 
@@ -73,12 +72,11 @@ export function PublicNavbar({
     try {
       setMenuOpen(false);
       await authClient.signOut();
-      router.push("/login");
-      router.refresh();
+      window.location.replace("/login");
     } catch (err) {
       toast.error(toFriendlyActionError(err).error);
     }
-  }, [router]);
+  }, []);
 
   const navItems = [
     {

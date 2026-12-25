@@ -30,6 +30,8 @@ import {
   createPerusahaanAction,
   deleteInstansiAction,
   deletePerusahaanAction,
+  updateInstansiAction,
+  updatePerusahaanAction,
 } from "@/actions/master.actions";
 import {
   markAllNotificationsReadAction,
@@ -120,8 +122,19 @@ interface AppStoreValue {
   generateNextNomor: (kategori?: PekerjaanKategori) => Promise<string | null>;
   // Master Data
   addInstansi: (nama: string, kode: string) => Promise<ActionResult<Instansi>>;
+  updateInstansi: (
+    id: string,
+    nama: string,
+    kode: string
+  ) => Promise<ActionResult<Instansi>>;
   deleteInstansi: (id: string) => Promise<ActionResult>;
   addPerusahaan: (
+    nama: string,
+    kontak: string,
+    alamat: string
+  ) => Promise<ActionResult<Perusahaan>>;
+  updatePerusahaan: (
+    id: string,
     nama: string,
     kontak: string,
     alamat: string
@@ -217,12 +230,11 @@ export function AppStoreProvider({
     }
     try {
       await authClient.signOut();
-      router.push("/login");
-      router.refresh();
+      window.location.replace("/login");
     } catch (err) {
       toast.error(toFriendlyActionError(err).error);
     }
-  }, [router]);
+  }, []);
 
   const generateNextNomor = React.useCallback(
     async (kategori?: PekerjaanKategori): Promise<string | null> => {
@@ -452,6 +464,27 @@ export function AppStoreProvider({
     [router]
   );
 
+  const updateInstansi = React.useCallback(
+    async (
+      id: string,
+      nama: string,
+      kode: string
+    ): Promise<ActionResult<Instansi>> => {
+      const res = await safeAction(() => updateInstansiAction(id, nama, kode));
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      const updated = res.data;
+      setDb((prev) => ({
+        ...prev,
+        instansi: prev.instansi.map((i) => (i.id === id ? updated : i)),
+      }));
+      router.refresh();
+      return { ok: true, data: updated };
+    },
+    [router]
+  );
+
   const deleteInstansi = React.useCallback(
     async (id: string): Promise<ActionResult> => {
       const res = await safeAction(() => deleteInstansiAction(id));
@@ -485,6 +518,30 @@ export function AppStoreProvider({
       }));
       router.refresh();
       return { ok: true, data: created };
+    },
+    [router]
+  );
+
+  const updatePerusahaan = React.useCallback(
+    async (
+      id: string,
+      nama: string,
+      kontak: string,
+      alamat: string
+    ): Promise<ActionResult<Perusahaan>> => {
+      const res = await safeAction(() =>
+        updatePerusahaanAction(id, nama, kontak, alamat)
+      );
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error, offline: res.offline };
+      }
+      const updated = res.data;
+      setDb((prev) => ({
+        ...prev,
+        perusahaan: prev.perusahaan.map((p) => (p.id === id ? updated : p)),
+      }));
+      router.refresh();
+      return { ok: true, data: updated };
     },
     [router]
   );
@@ -726,8 +783,10 @@ export function AppStoreProvider({
     resubmitRevisiPengajuan,
     generateNextNomor,
     addInstansi,
+    updateInstansi,
     deleteInstansi,
     addPerusahaan,
+    updatePerusahaan,
     deletePerusahaan,
     markNotificationRead,
     markPengajuanNotificationRead,

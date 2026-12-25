@@ -23,13 +23,17 @@ const userRoleSchema = z.enum(["admin", "operator", "observer"]);
 const usernameSchema = z
   .string()
   .trim()
-  .toLowerCase()
   .min(3, "Username minimal 3 karakter.")
-  .max(30, "Username maksimal 30 karakter.")
-  .regex(
-    /^[a-z0-9_.]+$/,
-    "Username hanya boleh berisi huruf kecil, angka, titik (.), dan garis bawah (_)."
+  .max(30, "Username maksimal 30 karakter.");
+
+function toInternalEmailSlug(username: string): string {
+  return (
+    username
+      .toLowerCase()
+      .replace(/[^a-z0-9.]+/g, ".")
+      .replace(/^\.+|\.+$/g, "") || "user"
   );
+}
 
 function getPgCode(err: unknown): string | undefined {
   if (!err || typeof err !== "object") return undefined;
@@ -99,11 +103,14 @@ export async function createUserAccountAction(data: {
       error: parsedUsername.error.issues[0]?.message ?? "Username tidak valid.",
     };
   }
-  const uname = parsedUsername.data;
+  const displayUname = parsedUsername.data;
+  const uname = displayUname.toLowerCase();
 
   const rawEmail = data.email?.trim().toLowerCase();
   const email =
-    rawEmail && rawEmail.includes("@") ? rawEmail : `${uname}@arsipku.local`;
+    rawEmail && rawEmail.includes("@")
+      ? rawEmail
+      : `${toInternalEmailSlug(uname)}@arsipku.local`;
 
   if (!data.password || data.password.length < 8) {
     return {
@@ -147,7 +154,7 @@ export async function createUserAccountAction(data: {
         role,
         data: {
           username: uname,
-          displayUsername: uname,
+          displayUsername: displayUname,
         },
       },
     });
@@ -231,7 +238,8 @@ export async function updateUserAccountAction(
           parsedUsername.error.issues[0]?.message ?? "Username tidak valid.",
       };
     }
-    const uname = parsedUsername.data;
+    const displayUname = parsedUsername.data;
+    const uname = displayUname.toLowerCase();
     const dup = await db
       .select({ id: authUser.id })
       .from(authUser)
@@ -244,7 +252,7 @@ export async function updateUserAccountAction(
       };
     }
     updateSet.username = uname;
-    updateSet.displayUsername = uname;
+    updateSet.displayUsername = displayUname;
     nextUsername = uname;
   }
 
